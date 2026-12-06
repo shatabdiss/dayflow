@@ -40,6 +40,7 @@ import {
   readSnapshot,
   readTracker,
   saveTracker,
+  sessionCategory,
   sessionName,
   subscribeToTracker,
   summarizeToday,
@@ -475,13 +476,26 @@ export default function Home() {
             <dl className="divide-y divide-slate-700/60">
               {activityCategories.map((name) => {
                 const Icon = icons[name];
+                const otherActivities = name === "Other" && summary?.otherActivities;
                 return (
-                  <div key={name} className="flex items-center justify-between gap-3 px-1 py-1.5 text-sm">
+                  <div key={name} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-1 py-1.5 text-sm">
                     <dt className="flex items-center gap-2.5 text-slate-300">
                       <Icon size={15} className="text-teal-400/80" aria-hidden="true" />
                       {name}
                     </dt>
                     <dd className="font-mono tabular-nums">{formatTime(summary?.totals.get(name) ?? 0)}</dd>
+                    {otherActivities?.size > 0 && (
+                      <dd className="col-span-2 mt-1.5 border-l border-slate-700 pl-3 ml-1.5">
+                        <dl className="space-y-1 text-slate-400">
+                          {[...otherActivities].map(([activity, duration]) => (
+                            <div key={activity} className="flex items-center justify-between gap-3">
+                              <dt className="min-w-0 wrap-anywhere">{activity}</dt>
+                              <dd className="shrink-0 font-mono tabular-nums">{formatTime(duration)}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </dd>
+                    )}
                   </div>
                 );
               })}
@@ -611,14 +625,19 @@ export default function Home() {
             <ul className="space-y-3">
               {visibleHistory.map((item) => {
                 const name = sessionName(item);
+                const category = sessionCategory(item);
+                const details = [
+                  name !== category ? name : "",
+                  item.description !== name ? item.description : "",
+                ].filter(Boolean).join(" · ");
                 const isEditing = editingSession?.id === item.id;
                 return (
                   <li key={item.id} className="dashboard-inset rounded-xl p-4">
                     <div className="flex justify-between items-center gap-3">
                       <div className="min-w-0">
-                        <h3 className="font-medium wrap-anywhere">{name}</h3>
-                        {item.description && item.description !== name && (
-                          <p className="text-sm text-slate-300 wrap-anywhere">{item.description}</p>
+                        <h3 className="font-medium wrap-anywhere">{category}</h3>
+                        {details && (
+                          <p className="text-sm text-slate-300 wrap-anywhere">{details}</p>
                         )}
                         <time dateTime={item.date} className="block text-sm text-slate-400 mt-1">
                           {new Date(item.date).toLocaleString("en-US", {

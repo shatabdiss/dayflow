@@ -145,13 +145,14 @@ export function historyToCsv(history) {
 
 export function summarizeToday(history, session, elapsed, today) {
   const tracked = session
-    ? [...history, { activity: session.activity, date: session.startTime, duration: elapsed }]
+    ? [...history, { ...session, date: session.startTime, duration: elapsed }]
     : history;
 
   const end = new Date(today);
   end.setDate(end.getDate() + 1);
   const tomorrow = end.getTime();
   const totals = new Map(activityCategories.map((category) => [category, 0]));
+  const otherActivities = new Map();
   let seconds = 0;
 
   for (const record of tracked) {
@@ -160,9 +161,15 @@ export function summarizeToday(history, session, elapsed, today) {
     if (time >= today && time < tomorrow) {
       const category = sessionCategory(record);
       totals.set(category, totals.get(category) + duration);
+      if (category === "Other") {
+        const name = sessionName(record);
+        if (name !== "Other") {
+          otherActivities.set(name, (otherActivities.get(name) ?? 0) + duration);
+        }
+      }
       seconds += duration;
     }
   }
 
-  return { seconds, totals };
+  return { seconds, totals, otherActivities };
 }

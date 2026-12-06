@@ -19,6 +19,15 @@ import {
   Download,
   History,
   Timer,
+  Bike,
+  Dumbbell,
+  Footprints,
+  Gamepad2,
+  Globe,
+  Headphones,
+  Moon,
+  NotebookPen,
+  ShoppingCart,
 } from "lucide-react";
 
 import {
@@ -58,9 +67,31 @@ const icons = {
   Other: Plus,
 };
 
+const customActivityIcons = [
+  [/\b(cycling|bik(?:e|ing)|bicycle)\b/i, Bike],
+  [/\b(walk(?:ing)?|run(?:ning)?|jog(?:ging)?|hik(?:e|ing))\b/i, Footprints],
+  [/\b(exercis(?:e|es|ing)|workouts?|gym|fitness|training|weights?|strength)\b/i, Dumbbell],
+  [/\b(brows(?:e|ing)|web|internet|surfing)\b/i, Globe],
+  [/\b(read(?:ing)?|books?)\b/i, BookOpen],
+  [/\b(writ(?:e|ing)|journal(?:ing)?|notes)\b/i, NotebookPen],
+  [/\b(music|podcasts?|listening)\b/i, Headphones],
+  [/\b(shopping|groceries|grocery)\b/i, ShoppingCart],
+  [/\b(sleep(?:ing)?|naps?|napping)\b/i, Moon],
+  [/\b(games?|gaming)\b/i, Gamepad2],
+];
+
+function iconForActivity(name) {
+  if (Object.hasOwn(icons, name)) return icons[name];
+  return customActivityIcons.find(([pattern]) => pattern.test(name))?.[1] ?? Tag;
+}
+
 const serverSnapshot = () => null;
 const dateFormat = { weekday: "short", month: "short", day: "numeric" };
 const emptyHistoryRange = { startDate: "", endDate: "" };
+
+function withOtherLast(names) {
+  return [...new Set(names.filter((name) => name !== "Other")), "Other"];
+}
 
 export default function Home() {
   const [selected, setSelected] = useState("Study");
@@ -125,9 +156,8 @@ export default function Home() {
     () => today === null ? null : summarizeToday(history, session, elapsed, today),
     [history, session, elapsed, today]
   );
-  const activityNames = [...new Set([...activityCategories, ...customActivities])]
-    .filter((name) => name !== "Other");
-  activityNames.push("Other");
+  const activityNames = withOtherLast([...activityCategories, ...customActivities]);
+  const summaryNames = withOtherLast([...activityNames, ...(summary?.totals.keys() ?? [])]);
   const activity = session?.activity ?? selected;
   const selectedActivity = activityNames.includes(activity) ? activity : categoryFor(activity);
 
@@ -408,7 +438,7 @@ export default function Home() {
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
               {activityNames.map((name) => {
                 const isCustom = !activityCategories.includes(name);
-                const Icon = isCustom ? Tag : icons[name];
+                const Icon = iconForActivity(name);
                 return (
                   <div key={name} className="relative min-w-0">
                     <button
@@ -474,8 +504,8 @@ export default function Home() {
               </p>
             </div>
             <dl className="divide-y divide-slate-700/60">
-              {activityCategories.map((name) => {
-                const Icon = icons[name];
+              {summaryNames.map((name) => {
+                const Icon = iconForActivity(name);
                 const otherActivities = name === "Other" && summary?.otherActivities;
                 return (
                   <div key={name} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-1 py-1.5 text-sm">

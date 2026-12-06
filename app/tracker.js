@@ -160,8 +160,11 @@ export function summarizeToday(history, session, elapsed, today) {
     const time = Date.parse(date);
     if (time >= today && time < tomorrow) {
       const category = sessionCategory(record);
-      totals.set(category, totals.get(category) + duration);
-      if (category === "Other") {
+      const activity = category === "Other" && !activityCategories.includes(record.activity)
+        ? record.activity
+        : category;
+      totals.set(activity, (totals.get(activity) ?? 0) + duration);
+      if (activity === "Other") {
         const name = sessionName(record);
         if (name !== "Other") {
           otherActivities.set(name, (otherActivities.get(name) ?? 0) + duration);

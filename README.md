@@ -78,7 +78,7 @@ DayFlow uses browser LocalStorage to save completed sessions, custom activities,
 
 ## 🌐 Deployment
 
-The application is deployed using [Vercel](https://activity-time-tracker-rho.vercel.app/).
+The application is deployed using [Vercel](https://get-dayflow.vercel.app/).
 
 ## 👩‍💻 Author
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import {
   Clock,
@@ -57,6 +57,10 @@ import {
 import SessionEditor from "./session-editor";
 import Thoughts from "./thoughts";
 import DataManagement from "./data-management";
+import DailyPlanner from "./daily-planner";
+import Goals from "./goals";
+import { localDate } from "./goal-model";
+import { goalActivityOptions } from "./goal-progress";
 
 const icons = {
   Study: BookOpen,
@@ -158,24 +162,29 @@ export default function Home() {
   );
   const activityNames = withOtherLast([...activityCategories, ...customActivities]);
   const summaryNames = withOtherLast([...activityNames, ...(summary?.totals.keys() ?? [])]);
+  const goalActivities = useMemo(
+    () => goalActivityOptions(customActivities, history),
+    [customActivities, history]
+  );
+  const goalDate = today === null ? "" : localDate(today);
   const activity = session?.activity ?? selected;
   const selectedActivity = activityNames.includes(activity) ? activity : categoryFor(activity);
 
-  function persist(changes) {
+  const persist = useCallback((changes, reportError = setStorageError) => {
     if (readSnapshot() !== snapshot) {
-      setStorageError("The tracker changed in another tab. Try again.");
+      reportError("The tracker changed in another tab. Try again.");
       return false;
     }
 
     try {
       saveTracker({ ...tracker, ...changes });
-      setStorageError("");
+      reportError("");
       return true;
     } catch {
-      setStorageError("DayFlow couldn’t save to this browser. Check that local storage is available and try again.");
+      reportError("DayFlow couldn’t save to this browser. Check that local storage is available and try again.");
       return false;
     }
-  }
+  }, [snapshot, tracker]);
 
   function startTimer() {
     if (session || snapshot === null) return;
@@ -328,6 +337,8 @@ export default function Home() {
             <a href="#timer" className="rounded-lg px-2 py-2 hover:bg-teal-400/10 hover:text-teal-300">Timer</a>
             <a href="#summary" className="rounded-lg px-2 py-2 hover:bg-teal-400/10 hover:text-teal-300">Summary</a>
             <a href="#history" className="rounded-lg px-2 py-2 hover:bg-teal-400/10 hover:text-teal-300">History</a>
+            <a href="#daily-planner" className="rounded-lg px-2 py-2 hover:bg-teal-400/10 hover:text-teal-300">Daily Planner</a>
+            <a href="#goals" className="rounded-lg px-2 py-2 hover:bg-teal-400/10 hover:text-teal-300">Goals &amp; Targets</a>
             <a href="#thoughts" className="rounded-lg px-2 py-2 hover:bg-teal-400/10 hover:text-teal-300">Thoughts</a>
             <a href="#data-management" className="rounded-lg px-2 py-2 hover:bg-teal-400/10 hover:text-teal-300">Data</a>
           </nav>
@@ -719,6 +730,25 @@ export default function Home() {
             </ul>
           )}
         </section>
+
+        <DailyPlanner
+          key={`planner-${restoreCount}`}
+          planner={tracker.planner}
+          today={goalDate}
+          ready={snapshot !== null}
+          onSave={persist}
+        />
+
+        <Goals
+          key={`goals-${restoreCount}`}
+          goals={tracker.goals}
+          customCategories={tracker.customGoalCategories}
+          activities={goalActivities}
+          completedSessions={history}
+          today={goalDate}
+          ready={snapshot !== null}
+          onSave={persist}
+        />
 
         <Thoughts key={restoreCount} />
 

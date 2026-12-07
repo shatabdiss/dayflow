@@ -1,3 +1,7 @@
+import { readGoals } from "./goal-model.js";
+import { readGoalCategoryData } from "./goal-categories.js";
+import { readPlanner } from "./planner-model.js";
+
 export const trackerStorageKey = "timeTrack";
 const changeEvent = "timetrackchange";
 
@@ -87,6 +91,8 @@ export function readTracker(snapshot) {
   return {
     session: isStoredSession(saved?.session) ? saved.session : null,
     history: Array.isArray(saved?.history) ? saved.history.filter(isHistoryRecord) : [],
+    ...readGoalCategoryData(saved?.customGoalCategories, readGoals(saved?.goals)),
+    planner: readPlanner(saved?.planner),
     customActivities: Array.isArray(saved?.customActivities)
       ? saved.customActivities.filter((name) => typeof name === "string" && name.trim())
       : [],

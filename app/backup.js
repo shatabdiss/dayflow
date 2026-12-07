@@ -1,5 +1,8 @@
-import { isHistoryRecord, isStoredSession, loadTrackerSnapshot, trackerStorageKey } from "./tracker";
-import { isNote, notesStorageKey } from "./notes-storage";
+import { isHistoryRecord, isStoredSession, loadTrackerSnapshot, readTracker, trackerStorageKey } from "./tracker.js";
+import { isNote, notesStorageKey } from "./notes-storage.js";
+import { isCalendarDate, mergeGoals, readGoals, validGoalList } from "./goal-model.js";
+import { readGoalCategoryData, validCustomGoalCategories } from "./goal-categories.js";
+import { emptyPlanner, mergePlanner, readPlanner, validPlanner } from "./planner-model.js";
 
 const backupFormat = "dayflow-backup";
 const backupVersion = 1;
@@ -9,16 +12,18 @@ function isObject(value) {
 }
 
 function isDate(value) {
-  return typeof value === "string" && Number.isFinite(Date.parse(value));
+  if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) return false;
+  // Date.parse can silently turn an impossible ISO date into a different day.
+  return !/^\d{4}-\d{2}-\d{2}/.test(value) || isCalendarDate(value.slice(0, 10));
 }
 
 function isNonNegative(value) {
   return Number.isFinite(value) && value >= 0;
 }
 
-function validData(data) {
+function validData(data, { strictGoals = true } = {}) {
   if (!isObject(data) || !isObject(data.tracker)) return false;
-  const { history, session, customActivities } = data.tracker;
+  const { history, session, customActivities, goals, customGoalCategories, planner } = data.tracker;
 
   return Array.isArray(history) && history.every((record) =>
     isHistoryRecord(record) &&
@@ -36,6 +41,9 @@ function validData(data) {
     Array.isArray(customActivities) && customActivities.every((name) =>
       typeof name === "string" && name.trim()
     ) &&
+    (planner === undefined || validPlanner(planner)) &&
+    (customGoalCategories === undefined || validCustomGoalCategories(customGoalCategories)) &&
+    (goals === undefined || validGoalList(goals, { strict: strictGoals })) &&
     Array.isArray(data.notes) && data.notes.every((note) =>
       isNote(note) && isDate(note.createdAt) && typeof note.favourite === "boolean"
     );
@@ -51,10 +59,13 @@ function readData(storage) {
         history: savedTracker.history ?? [],
         session: savedTracker.session ?? null,
         customActivities: savedTracker.customActivities ?? [],
+        planner: savedTracker.planner === undefined ? emptyPlanner() : savedTracker.planner,
+        goals: savedTracker.goals === undefined ? [] : savedTracker.goals,
+        customGoalCategories: savedTracker.customGoalCategories === undefined ? [] : savedTracker.customGoalCategories,
       },
       notes: JSON.parse(storage.getItem(notesStorageKey) ?? "[]"),
     };
-    if (!validData(data)) throw new Error();
+    if (!validData(data, { strictGoals: false })) throw new Error();
     return data;
   } catch {
     throw new Error("DayFlow couldn’t read your current browser data for backup or merge.");
@@ -83,7 +94,7 @@ function validateBackup(backup) {
     throw new Error("This backup version isn’t supported.");
   }
   if (!isDate(backup.exportedAt) || !validData(backup.data)) {
-    throw new Error("This backup contains invalid or missing activity or journal data.");
+    throw new Error("This backup contains invalid or missing activity, goal, planner, or journal data.");
   }
   return backup;
 }
@@ -117,6 +128,11 @@ function mergeData(current, incoming) {
       ...current.tracker,
       history: mergeUnique(current.tracker.history, incoming.tracker.history, (record) => String(record.id)),
       session: current.tracker.session ?? incoming.tracker.session,
+      planner: mergePlanner(current.tracker.planner, incoming.tracker.planner),
+      ...readGoalCategoryData(
+        [...current.tracker.customGoalCategories, ...(incoming.tracker.customGoalCategories ?? [])],
+        mergeGoals(current.tracker.goals, incoming.tracker.goals)
+      ),
       customActivities: mergeUnique(
         current.tracker.customActivities,
         incoming.tracker.customActivities,
@@ -131,11 +147,19 @@ export function restoreBackup(storage, backup, mode) {
   const { data } = validateBackup(backup);
   if (mode !== "replace" && mode !== "merge") throw new Error("Choose how to import this backup.");
 
-  const restored = mode === "merge" ? mergeData(readData(storage), data) : data;
+  const restored = mode === "merge" ? mergeData(readData(storage), data) : { ...data };
   let previousTracker;
   let wroteTracker = false;
   try {
     previousTracker = storage.getItem(trackerStorageKey);
+    const previous = readTracker(previousTracker);
+    const goals = restored.tracker.goals === undefined ? previous.goals : readGoals(restored.tracker.goals);
+    const categories = restored.tracker.customGoalCategories ?? previous.customGoalCategories;
+    restored.tracker = {
+      ...restored.tracker,
+      ...readGoalCategoryData(categories, goals),
+      planner: restored.tracker.planner === undefined ? previous.planner : readPlanner(restored.tracker.planner),
+    };
     const nextTracker = JSON.stringify(restored.tracker);
     const nextNotes = JSON.stringify(restored.notes);
     storage.setItem(trackerStorageKey, nextTracker);

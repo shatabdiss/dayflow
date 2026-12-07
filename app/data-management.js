@@ -128,7 +128,7 @@ export default function DataManagement({ onExportCsv, onRestored }) {
         Data Management
       </h2>
       <p className="mb-4 max-w-3xl text-slate-300">
-        DayFlow saves your activities and journal in this browser. Use a JSON backup to keep or restore a full copy. Export a CSV of completed sessions for spreadsheets.
+        DayFlow saves your activities, goals, planner, and journal in this browser. Use a JSON backup to keep or restore a full copy. Export a CSV of completed sessions for spreadsheets.
       </p>
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
         <button type="button" onClick={() => exportBackup()} className={primaryButton}>
@@ -154,7 +154,7 @@ export default function DataManagement({ onExportCsv, onRestored }) {
           <h2 id="storage-warning-title" className="text-xl font-semibold">Important: Your Data Is Stored in This Browser</h2>
         </div>
         <div className="space-y-3 text-slate-300">
-          <p>DayFlow stores your activities, productivity history, and journal in this browser. Your data is not automatically saved to an online account or synced across devices.</p>
+          <p>DayFlow stores your activities, productivity history, goals, planner, and journal in this browser. Your data is not automatically saved to an online account or synced across devices.</p>
           <p>Clearing browser data, uninstalling the browser, or losing access to this browser profile can permanently remove your records.</p>
           <p>Use <strong className="text-slate-100">Export Backup</strong> regularly and keep the file somewhere safe. Use <strong className="text-slate-100">Import Backup</strong> to restore it.</p>
         </div>
@@ -166,7 +166,7 @@ export default function DataManagement({ onExportCsv, onRestored }) {
         {pending && (
           <form onSubmit={finishImport} className="mt-3 space-y-4">
             <p className="wrap-anywhere text-slate-300">
-              <strong className="text-slate-100">{pending.name}</strong> contains {pending.backup.data.tracker.history.length} completed sessions and {pending.backup.data.notes.length} journal entries.
+              <strong className="text-slate-100">{pending.name}</strong> contains {pending.backup.data.tracker.history.length} completed sessions, {(pending.backup.data.tracker.goals ?? []).length} goals, {(pending.backup.data.tracker.planner?.plans ?? []).length} daily plans, and {pending.backup.data.notes.length} journal entries.
             </p>
             <fieldset className="space-y-2">
               <legend className="mb-2 font-semibold">Choose how to import</legend>
@@ -174,14 +174,14 @@ export default function DataManagement({ onExportCsv, onRestored }) {
                 <input type="radio" name="import-mode" value="merge" checked={mode === "merge"} onChange={() => setMode("merge")} className="mt-1.5 accent-teal-300" />
                 <span>
                   <strong className="block">Merge with Existing Data</strong>
-                  <span className="text-sm text-slate-300">Add missing records. If an ID matches, keep your current copy. If you have an active or paused timer, keep it.</span>
+                  <span className="text-sm text-slate-300">Add missing records. Keep your current records and add missing goal and planner data. Your active or paused timer is kept.</span>
                 </span>
               </label>
               <label className="dashboard-inset flex cursor-pointer items-start gap-3 rounded-xl p-3">
                 <input type="radio" name="import-mode" value="replace" checked={mode === "replace"} onChange={() => setMode("replace")} className="mt-1.5 accent-teal-300" />
                 <span>
                   <strong className="block">Replace Existing Data</strong>
-                  <span className="text-sm text-slate-300">Replace your sessions, custom activities, timer state, and journal with the data in this file.</span>
+                  <span className="text-sm text-slate-300">Replace your sessions, custom activities, timer state, and journal. Your goals, custom goal categories, and planner are replaced when included in the backup.</span>
                 </span>
               </label>
             </fieldset>

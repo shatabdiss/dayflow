@@ -16,8 +16,6 @@ import {
   Trash2,
   CalendarDays,
   ChartNoAxesColumnIncreasing,
-  Download,
-  History,
   Timer,
   Bike,
   Dumbbell,
@@ -50,11 +48,11 @@ import {
   readTracker,
   saveTracker,
   sessionCategory,
-  sessionName,
   subscribeToTracker,
   summarizeToday,
 } from "./tracker";
-import SessionEditor from "./session-editor";
+import ActivityHistory from "./activity-history";
+import { filterActivityHistory } from "./activity-history-model";
 import MyJournal from "./thoughts";
 import DataManagement from "./data-management";
 import DailyPlanner from "./daily-planner";
@@ -102,7 +100,7 @@ export default function Home() {
   const [description, setDescription] = useState("");
   const [now, setNow] = useState(null);
   const [storageError, setStorageError] = useState("");
-  const [showEmptyExportMessage, setShowEmptyExportMessage] = useState(false);
+  const [historyExportError, setHistoryExportError] = useState("");
   const [customActivityName, setCustomActivityName] = useState("");
   const [historyRange, setHistoryRange] = useState(emptyHistoryRange);
   const [editingSession, setEditingSession] = useState(null);
@@ -110,34 +108,16 @@ export default function Home() {
   const snapshot = useSyncExternalStore(subscribeToTracker, readSnapshot, serverSnapshot);
   const tracker = useMemo(() => readTracker(snapshot), [snapshot]);
   const { session, history, customActivities } = tracker;
-  const { startDate, endDate } = historyRange;
-  const hasHistoryFilter = Boolean(startDate || endDate);
-  const { visibleHistory, invalidRange } = useMemo(() => {
-    if (!hasHistoryFilter) return { visibleHistory: history, invalidRange: false };
+  const filteredHistory = useMemo(() => filterActivityHistory(history, historyRange), [history, historyRange]);
 
-    const start = startDate ? Date.parse(`${startDate}T00:00:00`) : -Infinity;
-    const end = endDate ? new Date(`${endDate}T00:00:00`) : null;
-    // Use the next local midnight so the end date includes the full day.
-    if (end) end.setDate(end.getDate() + 1);
-    const endExclusive = end ? end.setHours(0, 0, 0, 0) : Infinity;
-    if (!(start < endExclusive)) return { visibleHistory: [], invalidRange: true };
+  function changeHistoryRange(name, value) {
+    setHistoryRange((range) => ({ ...range, [name]: value }));
+    setHistoryExportError("");
+  }
 
-    return {
-      visibleHistory: history.filter(({ date }) => {
-        const sessionStart = Date.parse(date);
-        return sessionStart >= start && sessionStart < endExclusive;
-      }),
-      invalidRange: false,
-    };
-  }, [history, hasHistoryFilter, startDate, endDate]);
-
-  let emptyHistoryMessage = "Completed sessions will appear here.";
-  if (showEmptyExportMessage && history.length === 0) {
-    emptyHistoryMessage = "There are no sessions to export yet. Complete a timer session and try again.";
-  } else if (invalidRange) {
-    emptyHistoryMessage = "Choose an end date on or after the start date.";
-  } else if (hasHistoryFilter) {
-    emptyHistoryMessage = "No sessions match these dates. Try a different range or clear the filter.";
+  function clearHistoryRange() {
+    setHistoryRange(emptyHistoryRange);
+    setHistoryExportError("");
   }
 
   useEffect(() => {
@@ -279,13 +259,16 @@ export default function Home() {
 
   function exportCsv() {
     const { history: completed } = readTracker(readSnapshot());
-    if (completed.length === 0) {
-      setShowEmptyExportMessage(true);
-      return false;
-    }
+    const { records, invalidRange } = filterActivityHistory(completed, historyRange);
+    let error = "";
+    if (invalidRange) error = "Choose valid dates before exporting.";
+    else if (!records.length) error = historyRange.startDate || historyRange.endDate
+      ? "No sessions match the date filter."
+      : "There are no completed sessions to export as CSV yet.";
+    setHistoryExportError(error);
+    if (error) return error;
 
-    setShowEmptyExportMessage(false);
-    const file = new Blob(["\uFEFF", historyToCsv(completed)], { type: "text/csv;charset=utf-8" });
+    const file = new Blob(["\uFEFF", historyToCsv(records)], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(file);
     const link = document.createElement("a");
     link.href = url;
@@ -294,13 +277,12 @@ export default function Home() {
     link.click();
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return true;
+    return "";
   }
 
   function refreshRestoredData() {
-    setHistoryRange(emptyHistoryRange);
+    clearHistoryRange();
     setEditingSession(null);
-    setShowEmptyExportMessage(false);
     setStorageError("");
     setRestoreCount((count) => count + 1);
     setNow(Date.now());
@@ -598,138 +580,23 @@ export default function Home() {
           </section>
         </div>
 
-        {/* History */}
-        <section id="history" className="dashboard-panel scroll-mt-5 p-4 sm:p-6">
-          <div className="flex flex-wrap justify-between items-center gap-2 mb-5">
-            <h2 className="flex items-center gap-3 text-lg font-semibold">
-              <span className="dashboard-heading-icon"><History size={18} aria-hidden="true" /></span>
-              Activity History
-            </h2>
-            <div className="flex items-center gap-3">
-              <span className="text-sm text-slate-400">
-                {hasHistoryFilter
-                  ? `${visibleHistory.length} of ${history.length} sessions`
-                  : `${history.length} ${history.length === 1 ? "session" : "sessions"}`}
-              </span>
-              <button
-                type="button"
-                onClick={exportCsv}
-                disabled={snapshot === null}
-                className="dashboard-inset inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold text-teal-300 hover:border-teal-400"
-              >
-                <Download size={16} aria-hidden="true" /> Export CSV
-              </button>
-            </div>
-          </div>
-
-          <div className="dashboard-inset mb-4 grid grid-cols-1 items-end gap-3 rounded-xl p-3 sm:grid-cols-[auto_auto_1fr]">
-            <label className="flex flex-col gap-2 text-sm text-slate-300">
-              Start Date
-              <input
-                type="date"
-                value={startDate}
-                onChange={(event) => {
-                  const startDate = event.target.value;
-                  setHistoryRange((range) => ({ ...range, startDate }));
-                }}
-                className="dashboard-field min-w-0 px-3 py-2"
-              />
-            </label>
-            <label className="flex flex-col gap-2 text-sm text-slate-300">
-              End Date
-              <input
-                type="date"
-                value={endDate}
-                onChange={(event) => {
-                  const endDate = event.target.value;
-                  setHistoryRange((range) => ({ ...range, endDate }));
-                }}
-                aria-invalid={invalidRange}
-                className="dashboard-field min-w-0 px-3 py-2"
-              />
-            </label>
-            <button
-              type="button"
-              onClick={() => setHistoryRange(emptyHistoryRange)}
-              disabled={!hasHistoryFilter}
-              className="justify-self-start rounded-lg px-3 py-2 text-sm font-semibold text-teal-300 hover:bg-teal-400/10"
-            >
-              Clear Filter
-            </button>
-          </div>
-
-          {visibleHistory.length === 0 ? (
-            <p role="status" className="rounded-xl border border-dashed border-slate-700 px-4 py-8 text-center text-slate-400">
-              {emptyHistoryMessage}
-            </p>
-          ) : (
-            <ul className="space-y-3">
-              {visibleHistory.map((item) => {
-                const name = sessionName(item);
-                const category = sessionCategory(item);
-                const details = [
-                  name !== category ? name : "",
-                  item.description !== name ? item.description : "",
-                ].filter(Boolean).join(" · ");
-                const isEditing = editingSession?.id === item.id;
-                return (
-                  <li key={item.id} className="dashboard-inset rounded-xl p-4">
-                    <div className="flex justify-between items-center gap-3">
-                      <div className="min-w-0">
-                        <h3 className="font-medium wrap-anywhere">{category}</h3>
-                        {details && (
-                          <p className="text-sm text-slate-300 wrap-anywhere">{details}</p>
-                        )}
-                        <time dateTime={item.date} className="block text-sm text-slate-400 mt-1">
-                          {new Date(item.date).toLocaleString("en-US", {
-                            year: "numeric",
-                            month: "short",
-                            day: "numeric",
-                            hour: "numeric",
-                            minute: "2-digit",
-                          })}
-                        </time>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-                        <span className="text-sm font-semibold text-teal-400 tabular-nums">
-                          {formatTime(item.duration)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setEditingSession(isEditing ? null : item)}
-                          aria-label={`Edit ${name} session`}
-                          aria-expanded={isEditing}
-                          className="rounded-lg px-2 py-2 text-sm text-teal-400 hover:bg-teal-400/10"
-                        >
-                          Edit
-                        </button>
-                        {categoryFor(item.activity) === "Other" && (
-                          <button
-                            type="button"
-                            onClick={() => deleteSession(item)}
-                            aria-label={`Delete ${name} session`}
-                            title="Delete session"
-                            className="rounded-lg p-2 text-slate-400 hover:bg-rose-400/10 hover:text-rose-400"
-                          >
-                            <Trash2 size={17} aria-hidden="true" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    {isEditing && (
-                      <SessionEditor
-                        record={editingSession}
-                        onSave={saveSessionEdit}
-                        onCancel={() => setEditingSession(null)}
-                      />
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
+        <ActivityHistory
+          key={`history-${restoreCount}`}
+          today={goalDate}
+          ready={snapshot !== null}
+          records={filteredHistory.records}
+          totalCount={history.length}
+          range={historyRange}
+          invalidRange={filteredHistory.invalidRange}
+          exportError={historyExportError}
+          onRangeChange={changeHistoryRange}
+          onClearFilter={clearHistoryRange}
+          onExport={exportCsv}
+          editingSession={editingSession}
+          onEditingChange={setEditingSession}
+          onSaveSession={saveSessionEdit}
+          onDeleteSession={deleteSession}
+        />
 
         <DailyPlanner
           key={`planner-${restoreCount}`}

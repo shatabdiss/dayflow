@@ -8,7 +8,7 @@ import { plannerField, plannerId, plannerLabel, plannerPrimary, plannerSecondary
 
 const newTask = { title: "", description: "", priority: "Medium", startTime: "", endTime: "" };
 
-export default function PlannerTasks({ plan, today, onChange }) {
+export default function PlannerTasks({ plan, today, onChange, onDraftChange }) {
   const [editor, setEditor] = useState(null);
   const [carry, setCarry] = useState(null);
   const [error, setError] = useState("");
@@ -20,17 +20,38 @@ export default function PlannerTasks({ plan, today, onChange }) {
   }
 
   function changeStatus(task, status) {
-    return update((planner) => setPlannerTaskStatus(planner, plan.date, task.id, status));
+    if (update((planner) => setPlannerTaskStatus(planner, plan.date, task.id, status)) &&
+        carry?.id === task.id && (status === "completed" || status === "cancelled")) {
+      closeCarryForm();
+    }
+  }
+
+  function removeTask(task) {
+    if (!update((planner) => deletePlannerTask(planner, plan.date, task.id))) return;
+    if (carry?.id === task.id) closeCarryForm();
+    if (editor?.id === task.id) showTaskForm(null);
+  }
+
+  function showTaskForm(task) {
+    setEditor(task);
+    setError("");
+    onDraftChange("task", false);
+  }
+
+  function closeCarryForm() {
+    setCarry(null);
+    onDraftChange("carry", false);
   }
 
   function startCarry(task) {
     const nextDay = shiftPlannerDate(plan.date, 1);
     setCarry({ id: task.id, title: task.title, date: nextDay > today ? nextDay : today });
+    onDraftChange("carry", true);
   }
 
   function confirmCarry(event) {
     event.preventDefault();
-    if (update((planner) => carryPlannerTask(planner, plan.date, carry.date, carry.id))) setCarry(null);
+    if (update((planner) => carryPlannerTask(planner, plan.date, carry.date, carry.id))) closeCarryForm();
   }
 
   return (
@@ -51,17 +72,18 @@ export default function PlannerTasks({ plan, today, onChange }) {
       <section aria-labelledby="planner-tasks-heading">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h4 id="planner-tasks-heading" className="font-semibold">Tasks</h4>
-          <button type="button" onClick={() => setEditor({})} className={plannerSecondary}>Add Task</button>
+          <button type="button" onClick={() => showTaskForm({})} className={plannerSecondary}>Add Task</button>
         </div>
         {error && <p role="alert" className="mb-2 text-sm text-rose-300">{error}</p>}
         {editor && (
           <TaskForm
             key={editor.id ?? "new"}
             task={editor}
-            onCancel={() => setEditor(null)}
+            onCancel={() => showTaskForm(null)}
+            onDraftChange={(edited) => onDraftChange("task", edited)}
             onSave={(fields) => {
               const taskId = editor.id ?? plannerId();
-              if (update((planner) => savePlannerTask(planner, plan.date, fields, taskId, Boolean(editor.id)))) setEditor(null);
+              if (update((planner) => savePlannerTask(planner, plan.date, fields, taskId, Boolean(editor.id)))) showTaskForm(null);
             }}
           />
         )}
@@ -98,8 +120,8 @@ export default function PlannerTasks({ plan, today, onChange }) {
                   </summary>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <button type="button" aria-pressed={pinned} onClick={() => update((planner) => toggleTopPriority(planner, plan.date, task.id))} className={pinned ? plannerPrimary : plannerSecondary}>Top priority</button>
-                    <button type="button" onClick={() => setEditor(task)} aria-label={`Edit task: ${task.title}`} className={plannerSecondary}>Edit</button>
-                    <button type="button" onClick={() => update((planner) => deletePlannerTask(planner, plan.date, task.id))} aria-label={`Delete task: ${task.title}`} className={plannerSecondary}>Delete</button>
+                    <button type="button" onClick={() => showTaskForm(task)} aria-label={`Edit task: ${task.title}`} className={plannerSecondary}>Edit</button>
+                    <button type="button" onClick={() => removeTask(task)} aria-label={`Delete task: ${task.title}`} className={plannerSecondary}>Delete</button>
                     <button type="button" disabled={index === 0} onClick={() => update((planner) => reorderPlannerTask(planner, plan.date, task.id, -1))} aria-label={`Move task up: ${task.title}`} className={plannerSecondary}><ArrowUp size={16} aria-hidden="true" /></button>
                     <button type="button" disabled={index === plan.tasks.length - 1} onClick={() => update((planner) => reorderPlannerTask(planner, plan.date, task.id, 1))} aria-label={`Move task down: ${task.title}`} className={plannerSecondary}><ArrowDown size={16} aria-hidden="true" /></button>
                     {deferred && <button type="button" onClick={() => changeStatus(task, "pending")} className={plannerSecondary}>Return to plan</button>}
@@ -135,7 +157,7 @@ export default function PlannerTasks({ plan, today, onChange }) {
               </label>
               <div className="flex flex-wrap gap-2">
                 <button type="submit" className={plannerPrimary}>Confirm Carry Forward</button>
-                <button type="button" onClick={() => setCarry(null)} className={plannerSecondary}>Keep Task Here</button>
+                <button type="button" onClick={closeCarryForm} className={plannerSecondary}>Keep Task Here</button>
               </div>
             </form>
           )}
@@ -145,12 +167,14 @@ export default function PlannerTasks({ plan, today, onChange }) {
   );
 }
 
-function TaskForm({ task, onSave, onCancel }) {
+function TaskForm({ task, onSave, onCancel, onDraftChange }) {
   const [draft, setDraft] = useState(() => ({ ...newTask, ...task }));
 
   function update(event) {
     const { name, value } = event.target;
-    setDraft((current) => ({ ...current, [name]: value }));
+    const next = { ...draft, [name]: value };
+    setDraft(next);
+    onDraftChange(Object.keys(newTask).some((field) => next[field] !== (task[field] ?? newTask[field])));
   }
 
   return (

@@ -117,8 +117,9 @@ export default function DataManagement({ onExportCsv, onRestored }) {
   }
 
   function exportCsv() {
-    setStatus(onExportCsv() ? "Your CSV download has started." : "There are no completed sessions to export as CSV yet.");
-    setError("");
+    const message = onExportCsv();
+    setStatus(message ? "" : "Your CSV download has started.");
+    setError(message);
   }
 
   return (

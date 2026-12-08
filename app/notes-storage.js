@@ -1,12 +1,5 @@
-export const categories = [
-  "Motivation",
-  "Life Lessons",
-  "Personal Growth",
-  "Study & Learning",
-  "Career",
-  "Relationships",
-  "Other",
-];
+import { decodeJournal, emptyJournal, journalStorageValue } from "./journal-model.js";
+
 export const notesStorageKey = "timeTrackThoughts";
 const notesChanged = "timetrackthoughtschange";
 
@@ -14,7 +7,7 @@ export function readNotesSnapshot() {
   try {
     return localStorage.getItem(notesStorageKey) ?? "[]";
   } catch {
-    return "[]";
+    return "";
   }
 }
 
@@ -31,22 +24,35 @@ export function subscribeToNotes(onChange) {
   };
 }
 
-export function isNote(note) {
-  return typeof note?.id === "string" &&
-    typeof note.quote === "string" &&
-    typeof note.author === "string" &&
-    typeof note.reflection === "string" &&
-    categories.includes(note.category) &&
-    Number.isFinite(Date.parse(note.createdAt));
+export function readJournal(storage) {
+  let data;
+  try {
+    data = JSON.parse(storage.getItem(notesStorageKey) ?? "[]");
+  } catch {
+    throw new Error("DayFlow couldn’t read your saved journal. Your browser data was left intact.");
+  }
+  return decodeJournal(data);
 }
 
-export function parseNotes(snapshot) {
+export function journalFromSnapshot(snapshot) {
+  if (snapshot === null) return { journal: emptyJournal(), error: "" };
   try {
-    const notes = JSON.parse(snapshot);
-    return Array.isArray(notes) ? notes.filter(isNote) : [];
+    return { journal: decodeJournal(JSON.parse(snapshot)), error: "" };
   } catch {
-    return [];
+    return { journal: emptyJournal(), error: "DayFlow couldn’t read your saved journal. Your browser data was left intact." };
   }
+}
+
+export function writeJournal(update) {
+  const current = readJournal(localStorage);
+  const next = decodeJournal(update(current));
+  try {
+    localStorage.setItem(notesStorageKey, JSON.stringify(journalStorageValue(next)));
+  } catch {
+    throw new Error("DayFlow couldn’t save your journal. Check that browser storage is available.");
+  }
+  notifyNotesChanged();
+  return next;
 }
 
 export function notifyNotesChanged() {

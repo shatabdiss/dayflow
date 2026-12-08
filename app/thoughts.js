@@ -1,220 +1,353 @@
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Quote, Star, Trash2 } from "lucide-react";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import dynamic from "next/dynamic";
+import { BookOpen, BookText, NotebookPen, Plus, Quote, Star } from "lucide-react";
+import JournalContent from "./journal-content";
+import {
+  filterJournalEntries, inspirationCategories, journalEntryView, journalTabs, journalText,
+  journalTitle, newJournalDraft, notebookCategoryOptions,
+} from "./journal-model";
+import { journalFromSnapshot, readNotesSnapshot, subscribeToNotes, writeJournal } from "./notes-storage";
+import { displayPlannerDate, PlannerCalendar, plannerField, plannerId, plannerLabel, plannerPrimary, plannerSecondary } from "./planner-ui";
+import "./journal.css";
 
-import { categories, notesStorageKey, notifyNotesChanged, parseNotes, readNotesSnapshot, subscribeToNotes } from "./notes-storage";
-
-const emptyDraft = { quote: "", author: "", reflection: "", category: "Other" };
-const dateFormat = { year: "numeric", month: "short", day: "numeric" };
-const fieldStyle = "dashboard-field min-w-0 w-full px-3 py-2";
-const labelStyle = "flex min-w-0 flex-col gap-2 text-sm text-slate-300";
+const JournalWriting = dynamic(() => import("./journal-writing"), {
+  ssr: false,
+  loading: () => <p role="status" className="text-sm text-slate-400">Opening writing space…</p>,
+});
+const icons = { diary: BookOpen, notebook: NotebookPen, inspiration: Quote };
+const emptyFilters = { query: "", from: "", to: "", category: "", tag: "", favourite: false, sort: "newest" };
 const serverSnapshot = () => null;
 
-export default function Thoughts() {
-  const [draft, setDraft] = useState(emptyDraft);
-  const [editingId, setEditingId] = useState(null);
-  const [query, setQuery] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
+export default function MyJournal({ today }) {
+  const [type, setType] = useState("diary");
+  const [tabFilters, setTabFilters] = useState({});
+  const [searchAll, setSearchAll] = useState(false);
+  const [allQuery, setAllQuery] = useState("");
+  const [reading, setReading] = useState("");
+  const [writing, setWriting] = useState(null);
   const [error, setError] = useState("");
-  const quoteInput = useRef(null);
   const snapshot = useSyncExternalStore(subscribeToNotes, readNotesSnapshot, serverSnapshot);
-  const notes = useMemo(() => parseNotes(snapshot), [snapshot]);
-  const keyword = query.trim().toLowerCase();
-  const visibleNotes = notes.filter((note) =>
-    (!categoryFilter || note.category === categoryFilter) &&
-    [note.quote, note.author, note.reflection, note.category].some((field) => field.toLowerCase().includes(keyword))
-  );
+  const { journal, error: storageError } = useMemo(() => journalFromSnapshot(snapshot), [snapshot]);
+  const entries = useMemo(() => journal.entries.map(journalEntryView), [journal]);
+  const savedEntry = entries.find(({ id }) => id === reading);
+  const filters = tabFilters[type] ?? emptyFilters;
+  const categoryOptions = notebookCategoryOptions(journal);
+  const currentCategories = type === "notebook" ? categoryOptions : inspirationCategories;
+  const tabEntries = entries.filter((entry) => entry.type === type);
+  const tags = [...new Set(tabEntries.flatMap((entry) => entry.tags ?? []))].sort();
+  const results = filterJournalEntries(entries, searchAll ? { query: allQuery } : { ...filters, type });
+  const tabDrafts = journal.drafts.filter((draft) => draft.fields.type === type).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const ready = snapshot !== null && today && !storageError;
 
-  function updateNotes(update) {
+  function update(change) {
     try {
-      const current = parseNotes(localStorage.getItem(notesStorageKey));
-      const updated = update(current);
-      if (!updated) {
-        setError("This note was removed in another tab.");
-        return false;
-      }
-      localStorage.setItem(notesStorageKey, JSON.stringify(updated));
-      notifyNotesChanged();
+      writeJournal(change);
       setError("");
       return true;
-    } catch {
-      setError("DayFlow couldn’t save your notes. Check that browser storage is available and try again.");
+    } catch (failure) {
+      setError(failure.message);
       return false;
     }
   }
 
-  function updateField(event) {
-    const { name, value } = event.target;
-    setDraft((current) => ({ ...current, [name]: value }));
+  function filter(changes) {
+    setTabFilters((previous) => ({ ...previous, [type]: { ...filters, ...changes } }));
+  }
+
+  function selectTab(tab) {
+    setType(tab);
+    setSearchAll(false);
+    setReading("");
     setError("");
   }
 
-  function resetForm() {
-    setDraft(emptyDraft);
-    setEditingId(null);
+  function openEntry(entry) {
+    setType(entry.type);
+    setSearchAll(false);
+    setReading(entry.id);
+    setError("");
+    document.getElementById("thoughts")?.scrollIntoView({ block: "start" });
+  }
+
+  function openWriter(entry = null) {
+    const original = entry && journal.entries.find(({ id }) => id === entry.id);
+    const savedDraft = original && journal.drafts.find((draft) => draft.entryId === original.id);
+    setWriting(savedDraft
+      ? { draft: savedDraft, persisted: true }
+      : { draft: newJournalDraft(plannerId(), entry?.type ?? type, today, original || null), persisted: false });
+    setError("");
+    document.getElementById("thoughts")?.scrollIntoView({ block: "start" });
+  }
+
+  function removeEntry(entry) {
+    if (!window.confirm(`Delete “${journalTitle(entry)}”?`)) return;
+    if (update((data) => ({ ...data, entries: data.entries.filter(({ id }) => id !== entry.id) }))) setReading("");
+  }
+
+  function toggleFavourite(entry) {
+    update((data) => ({
+      ...data,
+      entries: data.entries.map((item) => item.id === entry.id ? { ...item, favourite: !item.favourite } : item),
+    }));
+  }
+
+  function resumeDraft(draft) {
+    setWriting({ draft, persisted: true });
+    setReading("");
     setError("");
   }
 
-  function saveNote(event) {
-    event.preventDefault();
-    const quote = draft.quote.trim();
-    if (!quote) {
-      setError("Enter a quote or thought first.");
-      quoteInput.current?.focus();
-      return;
-    }
-
-    const fields = {
-      quote,
-      author: draft.author.trim(),
-      reflection: draft.reflection.trim(),
-      category: draft.category,
-    };
-
-    if (editingId !== null) {
-      const saved = updateNotes((current) => current.some((note) => note.id === editingId)
-        ? current.map((note) => note.id === editingId ? { ...note, ...fields } : note)
-        : null);
-      if (saved) resetForm();
-      return;
-    }
-
-    const note = {
-      ...fields,
-      id: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      createdAt: new Date().toISOString(),
-      favourite: false,
-    };
-    if (updateNotes((current) => [note, ...current])) resetForm();
-  }
-
-  function editNote(note) {
-    setEditingId(note.id);
-    setDraft({ quote: note.quote, author: note.author, reflection: note.reflection, category: note.category });
-    setError("");
-    quoteInput.current?.focus();
-  }
-
-  function deleteNote(id) {
-    const saved = updateNotes((current) => current.filter((note) => note.id !== id));
-    if (saved && editingId === id) resetForm();
-  }
-
-  function toggleFavourite(id) {
-    updateNotes((current) => current.map((note) =>
-      note.id === id ? { ...note, favourite: !note.favourite } : note
-    ));
+  function discardDraft(draft) {
+    if (!window.confirm("Discard this draft? Any published entry will be kept.")) return;
+    update((data) => {
+      const saved = data.drafts.find(({ id }) => id === draft.id);
+      if (saved && JSON.stringify(saved) !== JSON.stringify(draft)) {
+        throw new Error("This draft changed in another tab. Reopen it before discarding it.");
+      }
+      return { ...data, drafts: data.drafts.filter(({ id }) => id !== draft.id) };
+    });
   }
 
   return (
-    <section id="thoughts" aria-labelledby="thoughts-title" className="dashboard-panel mt-5 scroll-mt-5 p-4 sm:p-6">
-      <h2 id="thoughts-title" className="mb-4 flex items-center gap-3 text-lg font-semibold">
-        <span className="dashboard-heading-icon"><Quote size={18} aria-hidden="true" /></span>
-        Thoughts &amp; Inspiration
-      </h2>
+    <section id="thoughts" aria-labelledby="journal-title" className="dashboard-panel mt-5 scroll-mt-5 p-4 sm:p-6">
+      <header className="mb-4">
+        <h2 id="journal-title" className="flex items-center gap-3 text-lg font-semibold">
+          <span className="dashboard-heading-icon"><BookText size={18} aria-hidden="true" /></span>
+          My Journal
+        </h2>
+        <p className="mt-2 text-sm text-slate-300">A personal space for your memories, thoughts, ideas, and inspiration.</p>
+      </header>
+      {(error || storageError) && <p role="alert" className="mb-4 rounded-lg border border-rose-900 p-3 text-sm text-rose-300">{error || storageError}</p>}
 
-      {error && <p role="alert" className="mb-5 rounded-xl border border-rose-900 bg-rose-950/50 p-3 text-sm text-rose-200">{error}</p>}
+      {writing ? (
+        <JournalWriting
+          key={writing.draft.id}
+          draft={writing.draft}
+          persisted={writing.persisted}
+          categories={categoryOptions}
+          onClose={() => setWriting(null)}
+          onPublished={(id) => { setWriting(null); setReading(id); }}
+        />
+      ) : (
+        <>
+          <dl className="mb-4 grid grid-cols-3 gap-2 sm:gap-3">
+            {Object.entries(journalTabs).map(([tab, { label }]) => {
+              const Icon = icons[tab];
+              return (
+                <div key={tab} className="dashboard-inset min-w-0 rounded-xl p-2.5 sm:p-4">
+                  <dt className="flex flex-wrap items-center gap-1 text-xs text-slate-300 sm:gap-2 sm:text-sm">
+                    <Icon size={15} className="shrink-0 text-teal-300" aria-hidden="true" /> {label} Entries
+                  </dt>
+                  <dd className="mt-1 text-xl font-semibold tabular-nums text-teal-300">{entries.filter((entry) => entry.type === tab).length}</dd>
+                </div>
+              );
+            })}
+          </dl>
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.65fr)]">
-        <form onSubmit={saveNote} className="dashboard-inset space-y-4 rounded-xl p-4">
-          <h3 className="font-semibold">{editingId === null ? "Add a note" : "Edit note"}</h3>
-          <label className={labelStyle}>
-            Quote or thought
-            <textarea ref={quoteInput} name="quote" rows={3} value={draft.quote} onChange={updateField} required className={fieldStyle} />
-          </label>
-          <label className={labelStyle}>
-            Author or source (optional)
-            <input name="author" value={draft.author} onChange={updateField} className={fieldStyle} />
-          </label>
-          <label className={labelStyle}>
-            Personal reflection (optional)
-            <textarea name="reflection" rows={3} value={draft.reflection} onChange={updateField} className={fieldStyle} />
-          </label>
-          <label className={labelStyle}>
-            Category
-            <select name="category" value={draft.category} onChange={updateField} className={fieldStyle}>
-              {categories.map((category) => <option key={category}>{category}</option>)}
-            </select>
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="submit"
-              disabled={snapshot === null}
-              className="rounded-xl bg-teal-300 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-teal-200"
-            >
-              {editingId === null ? "Save Note" : "Save Changes"}
-            </button>
-            {editingId !== null && (
-              <button type="button" onClick={resetForm} className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:border-teal-400">
-                Cancel
+          <div role="group" aria-label="Journal tabs" className="mb-4 flex flex-wrap gap-2 border-b border-slate-700 pb-3">
+            {Object.entries(journalTabs).map(([tab, { label }]) => (
+              <button key={tab} type="button" aria-pressed={type === tab} onClick={() => selectTab(tab)} className={type === tab ? plannerPrimary : plannerSecondary}>
+                {label}
               </button>
-            )}
+            ))}
           </div>
-        </form>
 
-        <div className="min-w-0">
-          <div className="mb-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-            <label className={labelStyle}>
-              Search notes
-              <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} className={fieldStyle} />
-            </label>
-            <label className={labelStyle}>
+          {savedEntry ? (
+            <JournalReader entry={savedEntry} onBack={() => setReading("")} onFavourite={toggleFavourite} onEdit={openWriter} />
+          ) : (
+            <>
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-semibold">{journalTabs[type].label}</h3>
+                  <p className="text-sm text-slate-300">{journalTabs[type].description}</p>
+                </div>
+                <button type="button" disabled={!ready} onClick={() => openWriter()} className={plannerPrimary + " inline-flex items-center gap-2"}>
+                  <Plus size={16} aria-hidden="true" /> New Entry
+                </button>
+              </div>
+
+              {tabDrafts.length > 0 && (
+                <section aria-labelledby="journal-drafts" className="dashboard-inset mb-4 rounded-xl p-3">
+                  <h4 id="journal-drafts" className="mb-2 font-semibold">Continue Writing</h4>
+                  <ul className="divide-y divide-slate-700">
+                    {tabDrafts.map((draft) => (
+                      <li key={draft.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                        <span className="min-w-0 text-sm text-slate-200 wrap-anywhere">{journalTitle(draft.fields)}</span>
+                        <div className="flex flex-wrap gap-2">
+                          <button type="button" onClick={() => resumeDraft(draft)} className={plannerSecondary}>Continue Writing</button>
+                          <button type="button" onClick={() => discardDraft(draft)} className={plannerSecondary}>Discard Draft</button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              <div className="mb-4 space-y-3">
+                <label className={plannerLabel}>
+                  {searchAll ? "Search all journal entries" : `Search ${journalTabs[type].label.toLowerCase()}`}
+                  <input type="search" value={searchAll ? allQuery : filters.query} onChange={(event) => {
+                    if (searchAll) setAllQuery(event.target.value);
+                    else filter({ query: event.target.value });
+                  }} className={plannerField} />
+                </label>
+                <label className="flex items-center gap-2 text-sm text-slate-300">
+                  <input type="checkbox" checked={searchAll} onChange={(event) => {
+                    if (event.target.checked && !allQuery) setAllQuery(filters.query);
+                    setSearchAll(event.target.checked);
+                  }} className="size-4 accent-teal-300" />
+                  Search all tabs
+                </label>
+
+                {!searchAll && (
+                  <JournalFilters
+                    filters={filters}
+                    type={type}
+                    categories={currentCategories}
+                    tags={tags}
+                    onChange={filter}
+                    dates={tabEntries}
+                    today={today}
+                  />
+                )}
+              </div>
+
+              <h4 className="mb-2 font-semibold">{searchAll ? "Journal search results" : "Entries"}</h4>
+              {results.length > 0 ? (
+                <ul className="grid gap-3 md:grid-cols-2">
+                  {results.map((entry) => (
+                    <li key={entry.id} className="dashboard-inset flex min-w-0 flex-col justify-between rounded-xl p-4">
+                      <div className="flex min-w-0 items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          className="min-w-0 text-left font-semibold text-slate-100 wrap-anywhere hover:text-teal-300"
+                          onClick={() => openEntry(entry)}
+                        >
+                          {journalTitle(entry)}
+                        </button>
+                        <FavouriteButton entry={entry} onToggle={toggleFavourite} />
+                      </div>
+                      <EntryMetadata entry={entry} showType={searchAll} />
+                      <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-slate-300 wrap-anywhere">{journalText(entry.content)}</p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button type="button" onClick={() => openWriter(entry)} aria-label={`Edit entry: ${journalTitle(entry)}`} className={plannerSecondary}>Edit</button>
+                        <button type="button" onClick={() => removeEntry(entry)} aria-label={`Delete entry: ${journalTitle(entry)}`} className={plannerSecondary}>Delete</button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p role="status" className="text-sm text-slate-400">{tabEntries.length || searchAll ? "No entries match your search or filters." : "No entries yet."}</p>}
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function JournalFilters({ filters, type, categories, tags, onChange, dates, today }) {
+  const date = filters.from || today;
+  return (
+    <div className="flex flex-wrap items-start gap-2">
+      {type === "diary" && date && (
+        <details className="dashboard-inset max-w-full rounded-xl px-3 py-2">
+          <summary className="cursor-pointer text-sm font-semibold text-teal-300">Diary calendar</summary>
+          <div className="mt-2 w-72 max-w-full">
+            <PlannerCalendar key={date.slice(0, 7)} selected={date} today={today} plans={dates} markLabel="journal entry" onSelect={(day) => onChange({ from: day, to: day })} />
+          </div>
+        </details>
+      )}
+      <details className="dashboard-inset min-w-0 flex-1 rounded-xl px-3 py-2">
+        <summary className="cursor-pointer text-sm font-semibold text-teal-300">Filters and sorting</summary>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <label className={plannerLabel}>
+            From date
+            <input type="date" value={filters.from} max={filters.to || undefined} onChange={(event) => onChange({ from: event.target.value })} className={plannerField} />
+          </label>
+          <label className={plannerLabel}>
+            To date
+            <input type="date" value={filters.to} min={filters.from || undefined} onChange={(event) => onChange({ to: event.target.value })} className={plannerField} />
+          </label>
+          {type !== "diary" && (
+            <label className={plannerLabel}>
               Filter by category
-              <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className={fieldStyle}>
+              <select value={filters.category} onChange={(event) => onChange({ category: event.target.value })} className={plannerField}>
                 <option value="">All categories</option>
                 {categories.map((category) => <option key={category}>{category}</option>)}
               </select>
             </label>
-          </div>
-
-          {visibleNotes.length === 0 ? (
-            <p role="status" className="rounded-xl border border-dashed border-slate-700 px-4 py-8 text-center text-slate-400">
-              {notes.length === 0 ? "Your saved quotes, thoughts, and reflections will appear here." : "No notes match. Try a different keyword or category."}
-            </p>
-          ) : (
-            <ul className="grid gap-3 md:grid-cols-2">
-              {visibleNotes.map((note) => (
-                <li key={note.id} className="dashboard-inset flex min-w-0 flex-col rounded-xl p-4">
-                  <div className="mb-3 flex items-start justify-between gap-2">
-                    <span className="rounded-full bg-teal-500/10 px-2.5 py-1 text-sm font-medium text-teal-300">{note.category}</span>
-                    <button
-                      type="button"
-                      onClick={() => toggleFavourite(note.id)}
-                      aria-label={`Favourite: ${note.quote}`}
-                      aria-pressed={Boolean(note.favourite)}
-                      title={note.favourite ? "Unmark favourite" : "Mark as favourite"}
-                      className={`shrink-0 rounded-lg p-2 hover:bg-teal-400/10 ${note.favourite ? "text-teal-300" : "text-slate-400"}`}
-                    >
-                      <Star size={18} fill={note.favourite ? "currentColor" : "none"} aria-hidden="true" />
-                    </button>
-                  </div>
-                  <p className="whitespace-pre-wrap wrap-anywhere font-medium text-slate-100">{note.quote}</p>
-                  {note.author && <p className="mt-2 wrap-anywhere text-sm text-slate-400">{note.author}</p>}
-                  {note.reflection && (
-                    <p className="mt-3 whitespace-pre-wrap wrap-anywhere border-l-2 border-teal-400/50 pl-3 text-sm text-slate-300">
-                      {note.reflection}
-                    </p>
-                  )}
-                  <div className="mt-auto pt-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-2">
-                      <time dateTime={note.createdAt} className="text-sm text-slate-400">
-                        {new Date(note.createdAt).toLocaleDateString("en-US", dateFormat)}
-                      </time>
-                      <div className="flex items-center gap-1">
-                        <button type="button" onClick={() => editNote(note)} aria-label={`Edit note: ${note.quote}`} className="rounded-lg px-2 py-2 text-sm text-teal-400 hover:bg-teal-400/10">
-                          Edit
-                        </button>
-                        <button type="button" onClick={() => deleteNote(note.id)} aria-label={`Delete note: ${note.quote}`} title="Delete note" className="rounded-lg p-2 text-slate-400 hover:bg-rose-400/10 hover:text-rose-400">
-                          <Trash2 size={17} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
           )}
+          <label className={plannerLabel}>
+            Filter by tag
+            <select value={filters.tag} onChange={(event) => onChange({ tag: event.target.value })} className={plannerField}>
+              <option value="">All tags</option>
+              {tags.map((tag) => <option key={tag}>{tag}</option>)}
+            </select>
+          </label>
+          <label className={plannerLabel}>
+            Sort entries
+            <select value={filters.sort} onChange={(event) => onChange({ sort: event.target.value })} className={plannerField}>
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-2 text-sm text-slate-300">
+            <input type="checkbox" checked={filters.favourite} onChange={(event) => onChange({ favourite: event.target.checked })} className="size-4 accent-teal-300" />
+            Favourites only
+          </label>
         </div>
+      </details>
+      {(filters.from || filters.to || filters.category || filters.tag || filters.favourite) && (
+        <button type="button" onClick={() => onChange({ ...emptyFilters, query: filters.query, sort: filters.sort })} className={plannerSecondary}>Clear filters</button>
+      )}
+    </div>
+  );
+}
+
+function FavouriteButton({ entry, onToggle }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onToggle(entry)}
+      aria-label={`Favourite: ${journalTitle(entry)}`}
+      aria-pressed={entry.favourite}
+      className={`shrink-0 rounded-lg p-2 hover:bg-teal-400/10 ${entry.favourite ? "text-teal-300" : "text-slate-400"}`}
+    >
+      <Star size={18} fill={entry.favourite ? "currentColor" : "none"} aria-hidden="true" />
+    </button>
+  );
+}
+
+function EntryMetadata({ entry, showType }) {
+  const parts = [showType ? journalTabs[entry.type].label : "", entry.category, entry.mood, entry.author].filter(Boolean);
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-400">
+      <time dateTime={entry.date}>{displayPlannerDate(entry.date)}</time>
+      {parts.map((part, index) => <span key={index} className="wrap-anywhere">· {part}</span>)}
+    </div>
+  );
+}
+
+function JournalReader({ entry, onBack, onFavourite, onEdit }) {
+  return (
+    <article className="dashboard-inset mx-auto max-w-3xl min-w-0 rounded-2xl px-4 py-5 sm:px-8">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <button type="button" onClick={onBack} className={plannerSecondary}>Back to Entries</button>
+        <button type="button" onClick={() => onEdit(entry)} className={plannerSecondary}>Edit Entry</button>
+        <FavouriteButton entry={entry} onToggle={onFavourite} />
       </div>
-    </section>
+      <h3 className="text-2xl font-semibold wrap-anywhere">{journalTitle(entry)}</h3>
+      <EntryMetadata entry={entry} />
+      {entry.tags?.length > 0 && <p className="mt-2 text-sm text-teal-300 wrap-anywhere">{entry.tags.join(" · ")}</p>}
+      <div className="mt-4 border-t border-slate-700 pt-4">
+        <JournalContent document={entry.content} />
+      </div>
+      {entry.reflection && journalText(entry.reflection).trim() && (
+        <section className="mt-5 border-l-2 border-teal-400/50 pl-4">
+          <h4 className="mb-1 font-semibold">Reflection</h4>
+          <JournalContent document={entry.reflection} />
+        </section>
+      )}
+    </article>
   );
 }

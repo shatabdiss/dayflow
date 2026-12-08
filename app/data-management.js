@@ -166,7 +166,7 @@ export default function DataManagement({ onExportCsv, onRestored }) {
         {pending && (
           <form onSubmit={finishImport} className="mt-3 space-y-4">
             <p className="wrap-anywhere text-slate-300">
-              <strong className="text-slate-100">{pending.name}</strong> contains {pending.backup.data.tracker.history.length} completed sessions, {(pending.backup.data.tracker.goals ?? []).length} goals, {(pending.backup.data.tracker.planner?.plans ?? []).length} daily plans, and {pending.backup.data.notes.length} journal entries.
+              <strong className="text-slate-100">{pending.name}</strong> contains {pending.backup.data.tracker.history.length} completed sessions, {(pending.backup.data.tracker.goals ?? []).length} goals, {(pending.backup.data.tracker.planner?.plans ?? []).length} daily plans, {pending.backup.data.notes.length} journal entries, and {(pending.backup.data.journal?.drafts ?? []).length} journal drafts.
             </p>
             <fieldset className="space-y-2">
               <legend className="mb-2 font-semibold">Choose how to import</legend>
@@ -181,7 +181,7 @@ export default function DataManagement({ onExportCsv, onRestored }) {
                 <input type="radio" name="import-mode" value="replace" checked={mode === "replace"} onChange={() => setMode("replace")} className="mt-1.5 accent-teal-300" />
                 <span>
                   <strong className="block">Replace Existing Data</strong>
-                  <span className="text-sm text-slate-300">Replace your sessions, custom activities, timer state, and journal. Your goals, custom goal categories, and planner are replaced when included in the backup.</span>
+                  <span className="text-sm text-slate-300">Replace your sessions, custom activities, timer state, and journal entries. Goals, planner data, and journal drafts are replaced when included. Older journal backups replace Inspiration entries and retain Diary and Notebook.</span>
                 </span>
               </label>
             </fieldset>

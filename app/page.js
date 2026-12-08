@@ -55,7 +55,7 @@ import {
   summarizeToday,
 } from "./tracker";
 import SessionEditor from "./session-editor";
-import Thoughts from "./thoughts";
+import MyJournal from "./thoughts";
 import DataManagement from "./data-management";
 import DailyPlanner from "./daily-planner";
 import Goals from "./goals";
@@ -339,7 +339,7 @@ export default function Home() {
             <a href="#history" className="rounded-lg px-2 py-2 hover:bg-teal-400/10 hover:text-teal-300">History</a>
             <a href="#daily-planner" className="rounded-lg px-2 py-2 hover:bg-teal-400/10 hover:text-teal-300">Daily Planner</a>
             <a href="#goals" className="rounded-lg px-2 py-2 hover:bg-teal-400/10 hover:text-teal-300">Goals &amp; Targets</a>
-            <a href="#thoughts" className="rounded-lg px-2 py-2 hover:bg-teal-400/10 hover:text-teal-300">Thoughts</a>
+            <a href="#thoughts" className="rounded-lg px-2 py-2 hover:bg-teal-400/10 hover:text-teal-300">My Journal</a>
             <a href="#data-management" className="rounded-lg px-2 py-2 hover:bg-teal-400/10 hover:text-teal-300">Data</a>
           </nav>
         </div>
@@ -750,7 +750,7 @@ export default function Home() {
           onSave={persist}
         />
 
-        <Thoughts key={restoreCount} />
+        <MyJournal key={`journal-${restoreCount}`} today={goalDate} />
 
         <DataManagement onExportCsv={exportCsv} onRestored={refreshRestoredData} />
 

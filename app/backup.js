@@ -1,5 +1,6 @@
 import { isHistoryRecord, isStoredSession, loadTrackerSnapshot, readTracker, trackerStorageKey } from "./tracker.js";
-import { isNote, notesStorageKey } from "./notes-storage.js";
+import { notesStorageKey, readJournal } from "./notes-storage.js";
+import { emptyJournal, journalStorageValue, restoreJournal, validJournalEntries, validJournalMeta } from "./journal-model.js";
 import { isCalendarDate, mergeGoals, readGoals, validGoalList } from "./goal-model.js";
 import { readGoalCategoryData, validCustomGoalCategories } from "./goal-categories.js";
 import { emptyPlanner, mergePlanner, readPlanner, validPlanner } from "./planner-model.js";
@@ -44,15 +45,17 @@ function validData(data, { strictGoals = true } = {}) {
     (planner === undefined || validPlanner(planner)) &&
     (customGoalCategories === undefined || validCustomGoalCategories(customGoalCategories)) &&
     (goals === undefined || validGoalList(goals, { strict: strictGoals })) &&
-    Array.isArray(data.notes) && data.notes.every((note) =>
-      isNote(note) && isDate(note.createdAt) && typeof note.favourite === "boolean"
-    );
+    validJournalEntries(data.notes) && data.notes.every((entry) =>
+      isDate(entry.createdAt) && (entry.updatedAt === undefined || isDate(entry.updatedAt))
+    ) &&
+    (data.journal === undefined || validJournalMeta(data.journal));
 }
 
 function readData(storage) {
   try {
     const savedTracker = JSON.parse(loadTrackerSnapshot(storage, JSON.parse));
     if (!isObject(savedTracker)) throw new Error();
+    const journal = readJournal(storage);
     const data = {
       tracker: {
         ...savedTracker,
@@ -63,7 +66,8 @@ function readData(storage) {
         goals: savedTracker.goals === undefined ? [] : savedTracker.goals,
         customGoalCategories: savedTracker.customGoalCategories === undefined ? [] : savedTracker.customGoalCategories,
       },
-      notes: JSON.parse(storage.getItem(notesStorageKey) ?? "[]"),
+      notes: journal.entries,
+      journal: { drafts: journal.drafts, notebookCategories: journal.notebookCategories },
     };
     if (!validData(data, { strictGoals: false })) throw new Error();
     return data;
@@ -139,7 +143,6 @@ function mergeData(current, incoming) {
         (name) => name.trim().toLowerCase()
       ),
     },
-    notes: mergeUnique(current.notes, incoming.notes, (note) => note.id),
   };
 }
 
@@ -160,8 +163,12 @@ export function restoreBackup(storage, backup, mode) {
       ...readGoalCategoryData(categories, goals),
       planner: restored.tracker.planner === undefined ? previous.planner : readPlanner(restored.tracker.planner),
     };
+    const currentJournal = mode === "merge" || data.journal === undefined ? readJournal(storage) : emptyJournal();
+    const journal = restoreJournal(currentJournal, data.notes, data.journal, mode);
+    restored.notes = journal.entries;
+    restored.journal = { drafts: journal.drafts, notebookCategories: journal.notebookCategories };
     const nextTracker = JSON.stringify(restored.tracker);
-    const nextNotes = JSON.stringify(restored.notes);
+    const nextNotes = JSON.stringify(journalStorageValue(journal));
     storage.setItem(trackerStorageKey, nextTracker);
     wroteTracker = true;
     storage.setItem(notesStorageKey, nextNotes);

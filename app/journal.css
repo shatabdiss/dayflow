@@ -1,0 +1,39 @@
+.journal-prose {
+  color: #e2e8f0;
+  font-size: 1rem;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.journal-prose > :first-child { margin-top: 0; }
+.journal-prose > :last-child { margin-bottom: 0; }
+.journal-prose p { margin-block: 0.65em; }
+
+.journal-prose :is(h1, h2, h3) {
+  margin-block: 1em 0.35em;
+  color: #f8fafc;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.journal-prose h1 { font-size: 1.75rem; }
+.journal-prose h2 { font-size: 1.4rem; }
+.journal-prose h3 { font-size: 1.15rem; }
+
+.journal-prose :is(ul, ol) { margin-block: 0.65em; padding-inline-start: 1.6em; }
+.journal-prose ul { list-style: disc; }
+.journal-prose ol { list-style: decimal; }
+.journal-prose li > p { margin-block: 0.15em; }
+
+.journal-prose blockquote {
+  margin-block: 0.8em;
+  border-inline-start: 2px solid var(--dashboard-accent);
+  padding-inline-start: 1em;
+  color: #cbd5e1;
+}
+
+.journal-prose a {
+  color: var(--dashboard-accent);
+  text-decoration: underline;
+}

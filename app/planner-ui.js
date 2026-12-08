@@ -18,7 +18,7 @@ export function plannerId() {
   return crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-export function PlannerCalendar({ selected, today, plans, onSelect }) {
+export function PlannerCalendar({ selected, today, plans, markLabel = "plan saved", onSelect }) {
   const [month, setMonth] = useState(selected.slice(0, 7));
   const planned = new Set(plans.map((plan) => plan.date));
   const days = plannerMonthDays(month);
@@ -50,7 +50,7 @@ export function PlannerCalendar({ selected, today, plans, onSelect }) {
               type="button"
               aria-current={date === today ? "date" : undefined}
               aria-pressed={date === selected}
-              aria-label={displayPlannerDate(date) + (hasPlan ? ", plan saved" : "")}
+              aria-label={displayPlannerDate(date) + (hasPlan ? ", " + markLabel : "")}
               className={`flex min-h-9 flex-col items-center justify-center rounded-lg text-sm tabular-nums ${date === selected
                 ? "bg-teal-300 font-semibold text-slate-950"
                 : date.startsWith(month) ? "text-slate-200 hover:bg-teal-300/10" : "text-slate-500 hover:bg-teal-300/10"}`}

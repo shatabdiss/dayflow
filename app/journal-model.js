@@ -1,0 +1,290 @@
+import { isCalendarDate, localDate } from "./goal-model.js";
+import { normalizeGoalCategory } from "./goal-categories.js";
+
+export const journalTabs = {
+  diary: { label: "Diary", description: "Keep a record of your days, feelings, and memories." },
+  notebook: { label: "Notebook", description: "Make room for ideas, study notes, and things to remember." },
+  inspiration: { label: "Inspiration", description: "Collect words that stay with you and reflect on what they mean." },
+};
+export const diaryMoods = ["Happy", "Grateful", "Excited", "Calm", "Motivated", "Sad", "Anxious", "Frustrated", "Thoughtful", "Other"];
+export const notebookCategories = ["Personal", "Learning & Study", "Career", "Data Science & Technology", "Projects", "Goals & Ideas", "Books & Reading", "Travel", "Other"];
+export const inspirationCategories = ["Motivation", "Life Lessons", "Personal Growth", "Study & Learning", "Career", "Relationships", "Other"];
+
+const blockTypes = new Set(["paragraph", "heading", "bulletList", "orderedList", "blockquote"]);
+const markTypes = new Set(["bold", "italic", "underline", "strike", "link"]);
+const textAlignments = new Set(["left", "center", "right", "justify"]);
+const keyFor = (value) => normalizeGoalCategory(value).toLowerCase();
+const string = (value) => typeof value === "string";
+const validId = (value) => string(value) && Boolean(value.trim());
+const validTime = (value) => string(value) && Number.isFinite(Date.parse(value));
+const validTag = (value) => string(value) && Boolean(value.trim());
+
+export function safeJournalLink(value) {
+  if (!string(value)) return "";
+  const url = value.trim();
+  if (!/^(?:https?:\/\/|mailto:)/i.test(url) || /[\u0000-\u001f\u007f]/.test(url)) return "";
+  try {
+    new URL(url);
+    return url;
+  } catch {
+    return "";
+  }
+}
+
+export function textDocument(value = "") {
+  return {
+    type: "doc",
+    content: value.split(/\r\n|\n|\r/).map((line) => ({
+      type: "paragraph",
+      ...(line ? { content: [{ type: "text", text: line }] } : {}),
+    })),
+  };
+}
+
+export function validJournalDocument(document) {
+  let visited = 0;
+
+  function validNode(node, depth) {
+    if (!node || depth > 50 || ++visited > 25000) return false;
+    const { type, attrs, content } = node;
+    const children = content === undefined ? [] : content;
+    if (!Array.isArray(children)) return false;
+
+    if (type === "text") {
+      return children.length === 0 && string(node.text) && node.text.length > 0 &&
+        (node.marks === undefined || (Array.isArray(node.marks) && node.marks.every((mark) =>
+          markTypes.has(mark?.type) && (mark.type !== "link" || Boolean(safeJournalLink(mark.attrs?.href)))
+        )));
+    }
+    if (type === "hardBreak") return children.length === 0;
+
+    if (type === "paragraph" || type === "heading") {
+      if (attrs?.textAlign != null && !textAlignments.has(attrs.textAlign)) return false;
+      if (type === "heading" && ![1, 2, 3].includes(attrs?.level)) return false;
+      if (children.some((child) => !["text", "hardBreak"].includes(child?.type))) return false;
+    } else if (type === "bulletList" || type === "orderedList") {
+      if (!children.length || children.some((child) => child?.type !== "listItem")) return false;
+      if (type === "orderedList" && attrs?.start != null && (!Number.isSafeInteger(attrs.start) || attrs.start < 1)) return false;
+    } else if (type === "doc" || type === "blockquote" || type === "listItem") {
+      if (!children.length || children.some((child) => !blockTypes.has(child?.type))) return false;
+      if (type === "doc" && depth !== 0) return false;
+      if (type === "listItem" && children[0].type !== "paragraph") return false;
+    } else {
+      return false;
+    }
+
+    return children.every((child) => validNode(child, depth + 1));
+  }
+
+  return document?.type === "doc" && validNode(document, 0);
+}
+
+export function journalText(node) {
+  if (node.type === "text") return node.text;
+  if (node.type === "hardBreak") return "\n";
+  return (node.content ?? []).map(journalText).join(["paragraph", "heading"].includes(node.type) ? "" : "\n");
+}
+
+function validFields(fields, partial = false) {
+  if (!fields || !Object.hasOwn(journalTabs, fields.type) ||
+      !(partial && fields.date === "" || isCalendarDate(fields.date)) || !string(fields.title) ||
+      !validJournalDocument(fields.content)) return false;
+  if ((fields.type !== "inspiration" || fields.tags !== undefined) && (!Array.isArray(fields.tags) || !fields.tags.every(validTag))) return false;
+  if (fields.type === "diary") return fields.mood === "" || diaryMoods.includes(fields.mood);
+  if (fields.type === "notebook") return string(fields.category) && (partial || Boolean(fields.title.trim()));
+  return string(fields.author) && inspirationCategories.includes(fields.category) && validJournalDocument(fields.reflection);
+}
+
+export function validJournalEntry(entry) {
+  if (!validId(entry?.id) || !validTime(entry.createdAt)) return false;
+  if (entry.type === undefined) {
+    return string(entry.quote) && string(entry.author) && string(entry.reflection) &&
+      (entry.favourite === undefined || typeof entry.favourite === "boolean") && inspirationCategories.includes(entry.category);
+  }
+  return typeof entry.favourite === "boolean" && validTime(entry.updatedAt) &&
+    validFields(entry) && Boolean(journalText(entry.content).trim());
+}
+
+function validDraft(draft) {
+  return validId(draft?.id) && validTime(draft.updatedAt) &&
+    (draft.entryId === null ? draft.baseRevision === null : validId(draft.entryId) && string(draft.baseRevision)) &&
+    validFields(draft.fields, true);
+}
+
+function unique(list, validate, key) {
+  return Array.isArray(list) && list.every(validate) && new Set(list.map(key)).size === list.length;
+}
+
+export function emptyJournal() {
+  return { entries: [], drafts: [], notebookCategories: [] };
+}
+
+export function validJournalEntries(entries) {
+  return unique(entries, validJournalEntry, (entry) => entry.id);
+}
+
+export function validJournalMeta(meta) {
+  const reserved = new Set(notebookCategories.map(keyFor));
+  return Boolean(meta && unique(meta.drafts, validDraft, (draft) => draft.id) &&
+    unique(meta.notebookCategories, (name) => string(name) && Boolean(keyFor(name)) &&
+      normalizeGoalCategory(name).length <= 80 && !reserved.has(keyFor(name)), keyFor));
+}
+
+export function decodeJournal(value) {
+  const journal = Array.isArray(value) ? { ...emptyJournal(), entries: value } : value;
+  if (!journal || !validJournalEntries(journal.entries) || !validJournalMeta(journal)) {
+    throw new Error("DayFlow couldn’t read your saved journal. Your browser data was left intact.");
+  }
+  return journal;
+}
+
+export function journalStorageValue(journal) {
+  return journal.drafts.length || journal.notebookCategories.length || journal.entries.some((entry) => entry.type)
+    ? journal : journal.entries;
+}
+
+export function entryType(entry) {
+  return entry.type ?? "inspiration";
+}
+
+export function journalEntryView(entry) {
+  if (entry.type) return entry;
+  return {
+    ...entry, type: "inspiration", title: "", date: localDate(Date.parse(entry.createdAt)),
+    content: textDocument(entry.quote), reflection: textDocument(entry.reflection),
+    favourite: Boolean(entry.favourite), updatedAt: entry.createdAt,
+  };
+}
+
+export function journalTitle(entry) {
+  return entry.title.trim() || journalText(entry.content).trim().split("\n")[0].slice(0, 88) ||
+    (entry.type === "diary" ? "Untitled diary entry" : "Untitled entry");
+}
+
+export function journalRevision(entry) {
+  // Include the saved fields so a restored copy with the same ID and date is still detected.
+  const serialized = JSON.stringify(entry);
+  let hash = 2166136261;
+  for (let index = 0; index < serialized.length; index++) {
+    hash = Math.imul(hash ^ serialized.charCodeAt(index), 16777619);
+  }
+  return `${entry.updatedAt ?? entry.createdAt}:${(hash >>> 0).toString(16)}`;
+}
+
+export function newJournalDraft(id, type, date, original = null) {
+  const entry = original ? journalEntryView(original) : null;
+  const fields = { type, date: entry?.date ?? date, title: entry?.title ?? "", content: entry?.content ?? textDocument() };
+  fields.tags = entry?.tags ?? [];
+  if (type === "diary") fields.mood = entry?.mood ?? "";
+  if (type === "notebook") fields.category = entry?.category ?? "";
+  if (type === "inspiration") {
+    fields.category = entry?.category ?? "Other";
+    fields.author = entry?.author ?? "";
+    fields.reflection = entry?.reflection ?? textDocument();
+  }
+  return { id, entryId: original?.id ?? null, baseRevision: original ? journalRevision(original) : null, fields, updatedAt: new Date().toISOString() };
+}
+
+class JournalConflictError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "JournalConflictError";
+  }
+}
+
+export function putJournalDraft(journal, draft, expected) {
+  if (!validDraft(draft)) throw new Error("The draft contains unsupported formatting or fields.");
+  const stored = journal.drafts.find(({ id }) => id === draft.id) ?? null;
+  if (JSON.stringify(stored) !== JSON.stringify(expected)) {
+    throw new JournalConflictError("This draft changed in another tab. Reopen it or save your writing as a new entry.");
+  }
+  return { ...journal, drafts: [draft, ...journal.drafts.filter(({ id }) => id !== draft.id)] };
+}
+
+export function publishJournalDraft(journal, draft, dateTime, { copyId, expected } = {}) {
+  if (expected !== undefined) {
+    const stored = journal.drafts.find(({ id }) => id === draft.id) ?? null;
+    if (JSON.stringify(stored) !== JSON.stringify(expected) && !copyId) {
+      throw new JournalConflictError("This draft changed in another tab. Reopen it or save your writing as a new entry.");
+    }
+  }
+  if (!isCalendarDate(draft.fields.date)) throw new Error("Choose a valid date.");
+  if (draft.fields.type === "notebook" && !draft.fields.title.trim()) throw new Error("Enter a title for this note.");
+  if (!journalText(draft.fields.content).trim()) throw new Error("Write something before saving this entry.");
+
+  const existing = draft.entryId && !copyId ? journal.entries.find(({ id }) => id === draft.entryId) : null;
+  if (draft.entryId && !copyId && (!existing || journalRevision(existing) !== draft.baseRevision)) {
+    throw new JournalConflictError("The saved entry changed. Save as a new entry to keep both copies.");
+  }
+  const id = copyId ?? draft.entryId ?? draft.id;
+  if (!existing && journal.entries.some((entry) => entry.id === id)) {
+    throw new JournalConflictError("This entry was already saved. Save as a new entry to keep another copy.");
+  }
+  const entry = {
+    ...draft.fields, id, title: draft.fields.title.trim(),
+    createdAt: existing?.createdAt ?? dateTime, updatedAt: dateTime, favourite: Boolean(existing?.favourite),
+  };
+  if (!validJournalEntry(entry)) throw new Error("The entry contains unsupported formatting or fields.");
+  const canRemoveDraft = !copyId || expected === undefined ||
+    JSON.stringify(journal.drafts.find((item) => item.id === draft.id) ?? null) === JSON.stringify(expected);
+  return {
+    ...journal,
+    entries: [entry, ...journal.entries.filter((item) => item.id !== id)],
+    drafts: canRemoveDraft ? journal.drafts.filter((item) => item.id !== draft.id) : journal.drafts,
+  };
+}
+
+export function notebookCategoryOptions(journal) {
+  const names = new Map();
+  for (const name of [...notebookCategories, ...journal.notebookCategories, ...journal.entries.filter((entry) => entry.type === "notebook").map((entry) => entry.category)]) {
+    if (name && !names.has(keyFor(name))) names.set(keyFor(name), name);
+  }
+  return [...names.values()];
+}
+
+export function addNotebookCategory(journal, value) {
+  const name = normalizeGoalCategory(value);
+  if (!name || name.length > 80) throw new Error("Enter a category name with 1–80 characters.");
+  if (notebookCategoryOptions(journal).some((existing) => keyFor(existing) === keyFor(name))) {
+    throw new Error("A notebook category with this name already exists.");
+  }
+  return { ...journal, notebookCategories: [...journal.notebookCategories, name] };
+}
+
+export function filterJournalEntries(entries, filter) {
+  const query = (filter.query ?? "").trim().toLowerCase();
+  return entries.filter((entry) => {
+    if ((filter.type && filter.type !== entry.type) || (filter.favourite && !entry.favourite) ||
+        (filter.from && entry.date < filter.from) || (filter.to && entry.date > filter.to) ||
+        (filter.category && keyFor(entry.category) !== keyFor(filter.category)) ||
+        (filter.tag && !entry.tags?.some((tag) => keyFor(tag) === keyFor(filter.tag)))) return false;
+    return !query || [entry.title, journalText(entry.content), entry.author, entry.category, entry.tags?.join(" "), entry.reflection && journalText(entry.reflection)]
+      .some((field) => field?.toLowerCase().includes(query));
+  }).sort((first, second) => {
+    const comparison = first.date.localeCompare(second.date) || Date.parse(first.createdAt) - Date.parse(second.createdAt);
+    return filter.sort === "oldest" ? comparison : -comparison;
+  });
+}
+
+function mergeBy(current, incoming, key) {
+  const merged = new Map(current.map((item) => [key(item), item]));
+  for (const item of incoming) if (!merged.has(key(item))) merged.set(key(item), item);
+  return [...merged.values()];
+}
+
+export function restoreJournal(current, notes, meta, mode) {
+  if (mode === "merge") return {
+    entries: mergeBy(current.entries, notes, (entry) => entry.id),
+    drafts: mergeBy(current.drafts, meta?.drafts ?? [], (draft) => draft.id),
+    notebookCategories: mergeBy(current.notebookCategories, meta?.notebookCategories ?? [], keyFor),
+  };
+
+  if (meta) return { entries: notes, drafts: meta.drafts, notebookCategories: meta.notebookCategories };
+  // Legacy replace only covered Inspiration. Keep newer sections and drafts.
+  const typed = new Set(notes.map(entryType));
+  typed.add("inspiration");
+  return {
+    ...current,
+    entries: mergeBy(notes, current.entries.filter((entry) => !typed.has(entryType(entry))), (entry) => entry.id),
+  };
+}

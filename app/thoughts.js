@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { BookOpen, BookText, NotebookPen, Plus, Quote, Star } from "lucide-react";
 import JournalContent from "./journal-content";
@@ -30,6 +30,8 @@ export default function MyJournal({ today }) {
   const [reading, setReading] = useState("");
   const [writing, setWriting] = useState(null);
   const [error, setError] = useState("");
+  const [pendingDeletion, setPendingDeletion] = useState(null);
+  const deleteDialog = useRef(null);
   const snapshot = useSyncExternalStore(subscribeToNotes, readNotesSnapshot, serverSnapshot);
   const { journal, error: storageError } = useMemo(() => journalFromSnapshot(snapshot), [snapshot]);
   const entries = useMemo(() => journal.entries.map(journalEntryView), [journal]);
@@ -84,9 +86,25 @@ export default function MyJournal({ today }) {
     document.getElementById("thoughts")?.scrollIntoView({ block: "start" });
   }
 
-  function removeEntry(entry) {
-    if (!window.confirm(`Delete “${entryLabel(entry)}”?`)) return;
-    if (update((data) => ({ ...data, entries: data.entries.filter(({ id }) => id !== entry.id) }))) setReading("");
+  function confirmDeletion(entry) {
+    setError("");
+    setPendingDeletion({ id: entry.id, label: entryLabel(entry) });
+    deleteDialog.current.showModal();
+  }
+
+  function deleteEntry() {
+    if (!pendingDeletion) return;
+    const removed = update((data) => ({
+      ...data,
+      entries: data.entries.filter(({ id }) => id !== pendingDeletion.id),
+    }));
+    if (removed) closeDeletion();
+  }
+
+  function closeDeletion() {
+    deleteDialog.current.close();
+    setPendingDeletion(null);
+    setError("");
   }
 
   function toggleFavourite(entry) {
@@ -122,7 +140,7 @@ export default function MyJournal({ today }) {
         </h2>
         <p className="mt-2 text-sm text-slate-300">A personal space for your memories, thoughts, ideas, and inspiration.</p>
       </header>
-      {(error || storageError) && <p role="alert" className="mb-4 rounded-lg border border-rose-900 p-3 text-sm text-rose-300">{error || storageError}</p>}
+      {((!pendingDeletion && error) || storageError) && <p role="alert" className="mb-4 rounded-lg border border-rose-900 p-3 text-sm text-rose-300">{storageError || error}</p>}
 
       {writing ? (
         <JournalWriting
@@ -234,7 +252,7 @@ export default function MyJournal({ today }) {
                       <EntryMetadata entry={entry} showType={searchAll} />
                       <div className="mt-3 flex flex-wrap gap-2">
                         <button type="button" onClick={() => openWriter(entry)} aria-label={`Edit entry: ${entryLabel(entry)}`} className={plannerSecondary}>Edit</button>
-                        <button type="button" onClick={() => removeEntry(entry)} aria-label={`Delete entry: ${entryLabel(entry)}`} className={plannerSecondary}>Delete</button>
+                        <button type="button" onClick={() => confirmDeletion(entry)} aria-label={`Delete entry: ${entryLabel(entry)}`} className={plannerSecondary}>Delete</button>
                       </div>
                     </li>
                   ))}
@@ -244,6 +262,27 @@ export default function MyJournal({ today }) {
           )}
         </>
       )}
+
+      <dialog
+        ref={deleteDialog}
+        onCancel={(event) => {
+          event.preventDefault();
+          closeDeletion();
+        }}
+        aria-labelledby="journal-delete-title"
+        aria-describedby="journal-delete-description"
+        className="dashboard-panel fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto p-5 text-slate-100 sm:p-6 backdrop:bg-slate-950/80"
+      >
+        <h3 id="journal-delete-title" className="text-lg font-semibold">Delete journal entry?</h3>
+        <p id="journal-delete-description" className="mt-2 text-sm text-slate-300 wrap-anywhere">
+          Delete “{pendingDeletion?.label}”?
+        </p>
+        {pendingDeletion && error && <p role="alert" className="mt-3 text-sm text-rose-300">{error}</p>}
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={closeDeletion} className={plannerSecondary}>Cancel</button>
+          <button type="button" onClick={deleteEntry} className={plannerPrimary}>Delete</button>
+        </div>
+      </dialog>
     </section>
   );
 }

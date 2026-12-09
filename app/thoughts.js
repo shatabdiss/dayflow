@@ -15,7 +15,7 @@ const JournalWriting = dynamic(() => import("./journal-writing"), {
   loading: () => <p role="status" className="text-sm text-slate-400">Opening writing space…</p>,
 });
 const icons = { diary: BookOpen, notebook: NotebookPen, inspiration: Quote };
-const emptyFilters = { query: "", from: "", to: "", category: "", tag: "", favourite: false, sort: "newest" };
+const emptyFilters = { query: "", from: "", to: "", category: "", mood: "", favourite: false, sort: "newest" };
 const serverSnapshot = () => null;
 
 function entryLabel(entry) {
@@ -36,9 +36,10 @@ export default function MyJournal({ today }) {
   const savedEntry = entries.find(({ id }) => id === reading);
   const filters = tabFilters[type] ?? emptyFilters;
   const categoryOptions = notebookCategoryOptions(journal);
-  const currentCategories = type === "notebook" ? categoryOptions : inspirationCategories;
   const tabEntries = entries.filter((entry) => entry.type === type);
-  const tags = [...new Set(tabEntries.flatMap((entry) => entry.tags ?? []))].sort();
+  const filterOptions = type === "diary"
+    ? [...new Set(tabEntries.map((entry) => entry.mood).filter(Boolean))].sort()
+    : type === "notebook" ? categoryOptions : inspirationCategories;
   const results = filterJournalEntries(entries, searchAll ? { query: allQuery } : { ...filters, type });
   const tabDrafts = journal.drafts.filter((draft) => draft.fields.type === type).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const ready = snapshot !== null && today && !storageError;
@@ -55,7 +56,7 @@ export default function MyJournal({ today }) {
   }
 
   function filter(changes) {
-    setTabFilters((previous) => ({ ...previous, [type]: { ...filters, ...changes } }));
+    setTabFilters((previous) => ({ ...previous, [type]: { ...(previous[type] ?? emptyFilters), ...changes } }));
   }
 
   function selectTab(tab) {
@@ -207,8 +208,7 @@ export default function MyJournal({ today }) {
                   <JournalFilters
                     filters={filters}
                     type={type}
-                    categories={currentCategories}
-                    tags={tags}
+                    options={filterOptions}
                     onChange={filter}
                     dates={tabEntries}
                     today={today}
@@ -248,7 +248,8 @@ export default function MyJournal({ today }) {
   );
 }
 
-function JournalFilters({ filters, type, categories, tags, onChange, dates, today }) {
+function JournalFilters({ filters, type, options, onChange, dates, today }) {
+  const filterField = type === "diary" ? "mood" : "category";
   const date = filters.from || today;
   return (
     <div className="flex flex-wrap items-start gap-2">
@@ -271,24 +272,13 @@ function JournalFilters({ filters, type, categories, tags, onChange, dates, toda
             To date
             <input type="date" value={filters.to} min={filters.from || undefined} onChange={(event) => onChange({ to: event.target.value })} className={plannerField} />
           </label>
-          {type !== "diary" && (
-            <label className={plannerLabel}>
-              Filter by category
-              <select value={filters.category} onChange={(event) => onChange({ category: event.target.value })} className={plannerField}>
-                <option value="">All categories</option>
-                {categories.map((category) => <option key={category}>{category}</option>)}
-              </select>
-            </label>
-          )}
-          {(tags.length > 0 || filters.tag) && (
-            <label className={plannerLabel}>
-              Filter by tag
-              <select value={filters.tag} onChange={(event) => onChange({ tag: event.target.value })} className={plannerField}>
-                <option value="">All tags</option>
-                {tags.map((tag) => <option key={tag}>{tag}</option>)}
-              </select>
-            </label>
-          )}
+          <label className={plannerLabel}>
+            Filter by {filterField}
+            <select value={filters[filterField]} onChange={(event) => onChange({ [filterField]: event.target.value })} className={plannerField}>
+              <option value="">{type === "diary" ? "All moods" : "All categories"}</option>
+              {options.map((option) => <option key={option}>{option}</option>)}
+            </select>
+          </label>
           <label className={plannerLabel}>
             Sort entries
             <select value={filters.sort} onChange={(event) => onChange({ sort: event.target.value })} className={plannerField}>
@@ -302,7 +292,7 @@ function JournalFilters({ filters, type, categories, tags, onChange, dates, toda
           </label>
         </div>
       </details>
-      {(filters.from || filters.to || filters.category || filters.tag || filters.favourite) && (
+      {(filters.from || filters.to || filters.category || filters.mood || filters.favourite) && (
         <button type="button" onClick={() => onChange({ ...emptyFilters, query: filters.query, sort: filters.sort })} className={plannerSecondary}>Clear filters</button>
       )}
     </div>

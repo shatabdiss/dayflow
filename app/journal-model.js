@@ -264,7 +264,7 @@ export function filterJournalEntries(entries, filter) {
     if ((filter.type && filter.type !== entry.type) || (filter.favourite && !entry.favourite) ||
         (filter.from && entry.date < filter.from) || (filter.to && entry.date > filter.to) ||
         (filter.category && keyFor(entry.category) !== keyFor(filter.category)) ||
-        (filter.tag && !entry.tags?.some((tag) => keyFor(tag) === keyFor(filter.tag)))) return false;
+        (filter.mood && entry.mood !== filter.mood)) return false;
     return !query || [
       journalText(entry.content), entry.mood, entry.category, entry.author,
       entry.reflection && journalText(entry.reflection), entry.title, entry.tags?.join(" "),

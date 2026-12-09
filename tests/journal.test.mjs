@@ -112,7 +112,7 @@ test("notebook categories reject case and whitespace duplicates and entries can 
   entries.find(({ id }) => id === "book").favourite = true;
   assert.equal(filterJournalEntries(entries, { query: "bright morning" }).length, 3);
   assert.equal(filterJournalEntries(entries, { query: "novelist" })[0].type, "inspiration");
-  assert.equal(filterJournalEntries(entries, { type: "notebook", category: "reading group", tag: "BOOKS", favourite: true, from: date, to: date })[0].id, "book");
+  assert.equal(filterJournalEntries(entries, { type: "notebook", category: "reading group", query: "BOOKS", favourite: true, from: date, to: date })[0].id, "book");
   assert.equal(filterJournalEntries(entries, { sort: "oldest" }).at(-1).id, "day");
   assert.equal(filterJournalEntries(entries, { sort: "newest" })[0].id, "day");
 });
@@ -151,8 +151,34 @@ test("editing a legacy entry preserves its title and tags and keeps them searcha
   restoreBackup(target, backup, "replace");
   const entries = readJournal(target).entries;
   assert.deepEqual(entries, saved.entries);
-  assert.deepEqual(filterJournalEntries(entries, { query: "original title", tag: "archive tag" }), entries);
+  assert.deepEqual(filterJournalEntries(entries, { query: "original title" }), entries);
+  assert.deepEqual(filterJournalEntries(entries, { query: "archive tag" }), entries);
   assert.equal(journalPreview(entries[0]), "Updated note");
+});
+
+test("mood, category, date, favourites, and sorting combine within the selected journal type", () => {
+  const fixtures = [
+    ["calm-old", "diary", "2026-12-07", { mood: "Calm" }, true],
+    ["calm-new", "diary", "2026-12-09", { mood: "Calm" }, true],
+    ["calm-unstarred", "diary", "2026-12-08", { mood: "Calm" }, false],
+    ["grateful", "diary", "2026-12-09", { mood: "Grateful" }, true],
+    ["no-mood", "diary", "2026-12-08", {}, true],
+    ["project", "notebook", "2026-12-08", { category: "Projects" }, true],
+    ["personal", "notebook", "2026-12-08", { category: "Personal" }, true],
+    ["lesson", "inspiration", "2026-12-08", { category: "Life Lessons" }, true],
+    ["quote", "inspiration", "2026-12-08", { category: "Motivation" }, true],
+  ];
+  const entries = fixtures.map(([id, type, day, fields, favourite]) => ({
+    ...publish(emptyJournal(), draft(id, type, { ...fields, date: day })).entries[0], favourite,
+  }));
+  const ids = (filter) => filterJournalEntries(entries, filter).map(({ id }) => id);
+  const diary = { type: "diary", mood: "Calm" };
+  assert.deepEqual(ids(diary), ["calm-new", "calm-unstarred", "calm-old"]);
+  assert.deepEqual(ids({ ...diary, favourite: true, sort: "oldest" }), ["calm-old", "calm-new"]);
+  assert.deepEqual(ids({ ...diary, favourite: true, from: "2026-12-08", to: "2026-12-09" }), ["calm-new"]);
+  assert.deepEqual(ids({ type: "notebook", category: "Projects", from: "2026-12-08", favourite: true }), ["project"]);
+  assert.deepEqual(ids({ type: "inspiration", category: "Life Lessons", to: "2026-12-08", favourite: true }), ["lesson"]);
+  assert.ok(ids({ type: "diary" }).includes("no-mood"));
 });
 
 test("rich text permits supported formatting and rejects malformed blocks and unsafe links", () => {

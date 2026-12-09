@@ -134,11 +134,17 @@ export function savePlannerTask(planner, date, fields, taskId, editing = false) 
       throw new Error("This task already exists.");
     }
     const task = {
-      id: taskId, title: fields.title.trim(), description: fields.description.trim(),
-      priority: fields.priority, startTime: fields.startTime, endTime: fields.endTime,
+      ...existing,
+      id: taskId,
+      title: fields.title.trim(),
+      description: fields.description === undefined ? existing?.description ?? "" : fields.description.trim(),
+      priority: fields.priority ?? existing?.priority ?? "Medium",
+      startTime: fields.startTime ?? existing?.startTime ?? "",
+      endTime: fields.endTime ?? existing?.endTime ?? "",
       status: existing?.status ?? "pending",
     };
-    if (!validTask(task)) throw new Error("Enter a task title and make sure the end time follows the start time.");
+    if (!title(task.title)) throw new Error("Enter a task title.");
+    if (!validTask(task)) throw new Error("Check the task details and make sure the end time follows the start time.");
     return { ...plan, tasks: existing ? plan.tasks.map((item) => item === existing ? task : item) : [...plan.tasks, task] };
   });
 }

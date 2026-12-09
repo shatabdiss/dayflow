@@ -1,12 +1,10 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import {
-  carryPlannerTask, deletePlannerTask, plannerPriorities, reorderPlannerTask, savePlannerTask,
+  carryPlannerTask, deletePlannerTask, reorderPlannerTask, savePlannerTask,
   setPlannerTaskStatus, shiftPlannerDate, toggleTopPriority,
 } from "./planner-model";
 import { plannerField, plannerId, plannerLabel, plannerPrimary, plannerSecondary } from "./planner-ui";
-
-const newTask = { title: "", description: "", priority: "Medium", startTime: "", endTime: "" };
 
 export default function PlannerTasks({ plan, today, onChange, onDraftChange }) {
   const [editor, setEditor] = useState(null);
@@ -33,6 +31,7 @@ export default function PlannerTasks({ plan, today, onChange, onDraftChange }) {
   }
 
   function showTaskForm(task) {
+    if (task && editor && task.id === editor.id) return;
     setEditor(task);
     setError("");
     onDraftChange("task", false);
@@ -81,40 +80,32 @@ export default function PlannerTasks({ plan, today, onChange, onDraftChange }) {
             task={editor}
             onCancel={() => showTaskForm(null)}
             onDraftChange={(edited) => onDraftChange("task", edited)}
-            onSave={(fields) => {
+            onSave={(title) => {
               const taskId = editor.id ?? plannerId();
-              if (update((planner) => savePlannerTask(planner, plan.date, fields, taskId, Boolean(editor.id)))) showTaskForm(null);
+              if (update((planner) => savePlannerTask(planner, plan.date, { title }, taskId, Boolean(editor.id)))) showTaskForm(null);
             }}
           />
         )}
         {plan.tasks.length === 0 && <p className="text-sm text-slate-400">No tasks planned yet.</p>}
-        <ul className="space-y-2">
+        <ul className={plan.tasks.length ? "dashboard-inset divide-y divide-slate-700/60 rounded-xl" : undefined}>
           {plan.tasks.map((task, index) => {
             const done = task.status === "completed";
             const pinned = plan.topPriorities.includes(task.id);
             const deferred = task.status === "postponed" || task.status === "cancelled";
             return (
-              <li key={task.id} className="dashboard-inset space-y-2 rounded-xl p-3">
-                <label className="flex items-start gap-2">
+              <li key={task.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                <label className="flex min-h-9 min-w-0 flex-1 basis-36 cursor-pointer items-center gap-2.5">
                   <input
                     type="checkbox"
                     checked={done}
                     disabled={deferred}
                     onChange={(event) => changeStatus(task, event.target.checked ? "completed" : "pending")}
-                    className="mt-1 size-4 shrink-0 accent-teal-300"
+                    className="size-4 shrink-0 accent-teal-300"
                   />
                   <span className={done ? "min-w-0 text-slate-400 line-through wrap-anywhere" : "min-w-0 wrap-anywhere"}>{task.title}</span>
+                  {deferred && <span className="shrink-0 text-xs text-slate-400">{task.status === "postponed" ? "Postponed" : "Cancelled"}</span>}
                 </label>
-                <p className="text-sm text-slate-300">
-                  {task.priority} priority
-                  {pinned && <span className="text-teal-300"> · Top priority</span>}
-                  {task.startTime && ` · Starts ${task.startTime}`}
-                  {task.endTime && ` · Ends ${task.endTime}`}
-                  {task.status === "postponed" && " · Postponed"}
-                  {task.status === "cancelled" && " · Cancelled"}
-                </p>
-                {task.description && <p className="whitespace-pre-wrap text-sm text-slate-300 wrap-anywhere">{task.description}</p>}
-                <details>
+                <details className="ml-auto open:w-full">
                   <summary className="w-fit cursor-pointer rounded-md py-1.5 text-sm font-medium text-teal-300 hover:text-teal-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-300">
                     Task actions
                   </summary>
@@ -168,41 +159,25 @@ export default function PlannerTasks({ plan, today, onChange, onDraftChange }) {
 }
 
 function TaskForm({ task, onSave, onCancel, onDraftChange }) {
-  const [draft, setDraft] = useState(() => ({ ...newTask, ...task }));
-
-  function update(event) {
-    const { name, value } = event.target;
-    const next = { ...draft, [name]: value };
-    setDraft(next);
-    onDraftChange(Object.keys(newTask).some((field) => next[field] !== (task[field] ?? newTask[field])));
-  }
+  const originalTitle = task.title ?? "";
+  const [title, setTitle] = useState(originalTitle);
 
   return (
-    <form aria-label={task.id ? "Edit planner task" : "Add planner task"} onSubmit={(event) => { event.preventDefault(); onSave(draft); }} className="dashboard-inset mb-3 space-y-2 rounded-xl p-3">
-      <div className="grid gap-2 sm:grid-cols-2">
-        <label className={plannerLabel}>
-          Task title
-          <input name="title" required maxLength={160} value={draft.title} onChange={update} className={plannerField} />
-        </label>
-        <label className={plannerLabel}>
-          Priority
-          <select name="priority" value={draft.priority} onChange={update} className={plannerField}>
-            {plannerPriorities.map((priority) => <option key={priority}>{priority}</option>)}
-          </select>
-        </label>
-        <label className={plannerLabel + " sm:col-span-2"}>
-          Description (optional)
-          <textarea name="description" rows={2} maxLength={1000} value={draft.description} onChange={update} className={plannerField} />
-        </label>
-        <label className={plannerLabel}>
-          Start time (optional)
-          <input name="startTime" type="time" value={draft.startTime} onChange={update} className={plannerField} />
-        </label>
-        <label className={plannerLabel}>
-          End time (optional)
-          <input name="endTime" type="time" min={draft.startTime || undefined} value={draft.endTime} onChange={update} className={plannerField} />
-        </label>
-      </div>
+    <form aria-label={task.id ? "Edit planner task" : "Add planner task"} onSubmit={(event) => { event.preventDefault(); onSave(title); }} className="dashboard-inset mb-3 flex flex-wrap items-end gap-2 rounded-xl p-3">
+      <label className={plannerLabel + " min-w-36 flex-1"}>
+        Task title
+        <input
+          name="title"
+          required
+          maxLength={160}
+          value={title}
+          onChange={(event) => {
+            setTitle(event.target.value);
+            onDraftChange(event.target.value !== originalTitle);
+          }}
+          className={plannerField}
+        />
+      </label>
       <div className="flex flex-wrap gap-2">
         <button type="submit" className={plannerPrimary}>{task.id ? "Save Task Changes" : "Save Task"}</button>
         <button type="button" onClick={onCancel} className={plannerSecondary}>Cancel</button>

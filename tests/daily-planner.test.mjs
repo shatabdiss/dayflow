@@ -133,6 +133,26 @@ function storage(planner) {
   };
 }
 
+test("title-only tasks use defaults and renaming preserves legacy fields through backup and restore", () => {
+  let planner = savePlannerTask(createPlan(emptyPlanner(), workday), workday, { title: "  Cooking  " }, "new");
+  assert.deepEqual(findPlan(planner, workday).tasks[0], {
+    id: "new", title: "Cooking", description: "", priority: "Medium", startTime: "", endTime: "", status: "pending",
+  });
+  assert.throws(() => savePlannerTask(planner, workday, { title: "  " }, "blank"), /Enter a task title/);
+
+  planner = savePlannerTask(planner, workday, { ...taskFields, description: "Original details" }, "legacy");
+  planner = setPlannerTaskStatus(planner, workday, "legacy", "completed");
+  planner = toggleTopPriority(planner, workday, "legacy");
+  const original = findPlan(planner, workday).tasks[1];
+  const renamed = savePlannerTask(planner, workday, { title: "Review notes again" }, "legacy", true);
+  assert.deepEqual(findPlan(renamed, workday).tasks[1], { ...original, title: "Review notes again" });
+  assert.deepEqual(findPlan(renamed, workday).topPriorities, ["legacy"]);
+
+  const destination = storage(emptyPlanner());
+  restoreBackup(destination, parseBackup(JSON.stringify(createBackup(storage(renamed)))), "replace");
+  assert.deepEqual(readTracker(destination.getItem(trackerStorageKey)).planner, renamed);
+});
+
 test("JSON backup round-trips the planner without changing saved activities, goals, and journal", () => {
   let planner = taskPlan();
   planner = addPlannerHabit(planner, "reading", "Reading", workday);

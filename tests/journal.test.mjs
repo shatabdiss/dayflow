@@ -4,7 +4,7 @@ import { createBackup, parseBackup, restoreBackup } from "../app/backup.js";
 import { createGoal } from "../app/goal-model.js";
 import {
   addNotebookCategory, decodeJournal, emptyJournal, filterJournalEntries, journalEntryView, journalStorageValue,
-  journalText, newJournalDraft, publishJournalDraft, putJournalDraft, safeJournalLink, textDocument, validJournalDocument,
+  journalPreview, journalText, newJournalDraft, publishJournalDraft, putJournalDraft, safeJournalLink, textDocument, validJournalDocument,
 } from "../app/journal-model.js";
 import { notesStorageKey, readJournal } from "../app/notes-storage.js";
 import { createPlan, emptyPlanner } from "../app/planner-model.js";
@@ -115,6 +115,44 @@ test("notebook categories reject case and whitespace duplicates and entries can 
   assert.equal(filterJournalEntries(entries, { type: "notebook", category: "reading group", tag: "BOOKS", favourite: true, from: date, to: date })[0].id, "book");
   assert.equal(filterJournalEntries(entries, { sort: "oldest" }).at(-1).id, "day");
   assert.equal(filterJournalEntries(entries, { sort: "newest" })[0].id, "day");
+});
+
+test("entries in all three tabs publish without title or tags and are searchable by their journal fields", () => {
+  const diary = draft("no-title-diary", "diary", { mood: "Calm" });
+  const notebook = draft("no-title-notebook", "notebook", { category: "Projects" });
+  const inspiration = draft("no-title-inspiration", "inspiration", {
+    author: "A Writer", category: "Life Lessons", reflection: textDocument("A separate reflection"),
+  });
+  const journal = [diary, notebook, inspiration].reduce((saved, item) => publish(saved, item), emptyJournal());
+  for (const entry of journal.entries) {
+    assert.equal(Object.hasOwn(entry, "title"), false);
+    assert.equal(Object.hasOwn(entry, "tags"), false);
+    assert.deepEqual(entry.content, formatted);
+    assert.equal(journalPreview(entry), "A bright morning Read more");
+  }
+  assert.equal(filterJournalEntries(journal.entries, { query: "morning read" }).length, 3);
+  assert.deepEqual(filterJournalEntries(journal.entries, { type: "diary", query: "calm" }).map(({ id }) => id), [diary.id]);
+  assert.deepEqual(filterJournalEntries(journal.entries, { type: "notebook", query: "projects" }).map(({ id }) => id), [notebook.id]);
+  for (const query of ["separate reflection", "writer", "life lessons"]) {
+    assert.deepEqual(filterJournalEntries(journal.entries, { query }).map(({ id }) => id), [inspiration.id]);
+  }
+});
+
+test("editing a legacy entry preserves its title and tags and keeps them searchable after a backup round trip", () => {
+  const legacy = publish(emptyJournal(), draft("titled", "notebook", {
+    title: "  Original title  ", tags: ["Archive tag"], category: "Projects",
+  }));
+  const original = legacy.entries[0];
+  const editing = draft("editing", "notebook", { content: textDocument("Updated note") }, original);
+  const saved = publish(legacy, editing);
+  assert.deepEqual(saved.entries[0], { ...original, content: textDocument("Updated note") });
+  const backup = parseBackup(JSON.stringify(createBackup(storage(saved))));
+  const target = storage(emptyJournal());
+  restoreBackup(target, backup, "replace");
+  const entries = readJournal(target).entries;
+  assert.deepEqual(entries, saved.entries);
+  assert.deepEqual(filterJournalEntries(entries, { query: "original title", tag: "archive tag" }), entries);
+  assert.equal(journalPreview(entries[0]), "Updated note");
 });
 
 test("rich text permits supported formatting and rejects malformed blocks and unsafe links", () => {

@@ -4,7 +4,7 @@ import { BookOpen, BookText, NotebookPen, Plus, Quote, Star } from "lucide-react
 import JournalContent from "./journal-content";
 import {
   filterJournalEntries, inspirationCategories, journalEntryView, journalTabs, journalText,
-  journalTitle, newJournalDraft, notebookCategoryOptions,
+  journalPreview, newJournalDraft, notebookCategoryOptions,
 } from "./journal-model";
 import { journalFromSnapshot, readNotesSnapshot, subscribeToNotes, writeJournal } from "./notes-storage";
 import { displayPlannerDate, PlannerCalendar, plannerField, plannerId, plannerLabel, plannerPrimary, plannerSecondary } from "./planner-ui";
@@ -17,6 +17,10 @@ const JournalWriting = dynamic(() => import("./journal-writing"), {
 const icons = { diary: BookOpen, notebook: NotebookPen, inspiration: Quote };
 const emptyFilters = { query: "", from: "", to: "", category: "", tag: "", favourite: false, sort: "newest" };
 const serverSnapshot = () => null;
+
+function entryLabel(entry) {
+  return journalPreview(entry) || (entry.date ? displayPlannerDate(entry.date) : "Draft");
+}
 
 export default function MyJournal({ today }) {
   const [type, setType] = useState("diary");
@@ -80,7 +84,7 @@ export default function MyJournal({ today }) {
   }
 
   function removeEntry(entry) {
-    if (!window.confirm(`Delete “${journalTitle(entry)}”?`)) return;
+    if (!window.confirm(`Delete “${entryLabel(entry)}”?`)) return;
     if (update((data) => ({ ...data, entries: data.entries.filter(({ id }) => id !== entry.id) }))) setReading("");
   }
 
@@ -172,7 +176,7 @@ export default function MyJournal({ today }) {
                   <ul className="divide-y divide-slate-700">
                     {tabDrafts.map((draft) => (
                       <li key={draft.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                        <span className="min-w-0 text-sm text-slate-200 wrap-anywhere">{journalTitle(draft.fields)}</span>
+                        <span className="min-w-0 text-sm text-slate-200 wrap-anywhere">{entryLabel(draft.fields)}</span>
                         <div className="flex flex-wrap gap-2">
                           <button type="button" onClick={() => resumeDraft(draft)} className={plannerSecondary}>Continue Writing</button>
                           <button type="button" onClick={() => discardDraft(draft)} className={plannerSecondary}>Discard Draft</button>
@@ -220,18 +224,17 @@ export default function MyJournal({ today }) {
                       <div className="flex min-w-0 items-start justify-between gap-2">
                         <button
                           type="button"
-                          className="min-w-0 text-left font-semibold text-slate-100 wrap-anywhere hover:text-teal-300"
+                          className={`min-w-0 text-left leading-relaxed wrap-anywhere hover:text-teal-300 ${entry.type === "inspiration" ? "font-semibold text-slate-100" : "text-sm text-slate-200"}`}
                           onClick={() => openEntry(entry)}
                         >
-                          {journalTitle(entry)}
+                          {entryLabel(entry)}
                         </button>
                         <FavouriteButton entry={entry} onToggle={toggleFavourite} />
                       </div>
                       <EntryMetadata entry={entry} showType={searchAll} />
-                      <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-slate-300 wrap-anywhere">{journalText(entry.content)}</p>
                       <div className="mt-3 flex flex-wrap gap-2">
-                        <button type="button" onClick={() => openWriter(entry)} aria-label={`Edit entry: ${journalTitle(entry)}`} className={plannerSecondary}>Edit</button>
-                        <button type="button" onClick={() => removeEntry(entry)} aria-label={`Delete entry: ${journalTitle(entry)}`} className={plannerSecondary}>Delete</button>
+                        <button type="button" onClick={() => openWriter(entry)} aria-label={`Edit entry: ${entryLabel(entry)}`} className={plannerSecondary}>Edit</button>
+                        <button type="button" onClick={() => removeEntry(entry)} aria-label={`Delete entry: ${entryLabel(entry)}`} className={plannerSecondary}>Delete</button>
                       </div>
                     </li>
                   ))}
@@ -277,13 +280,15 @@ function JournalFilters({ filters, type, categories, tags, onChange, dates, toda
               </select>
             </label>
           )}
-          <label className={plannerLabel}>
-            Filter by tag
-            <select value={filters.tag} onChange={(event) => onChange({ tag: event.target.value })} className={plannerField}>
-              <option value="">All tags</option>
-              {tags.map((tag) => <option key={tag}>{tag}</option>)}
-            </select>
-          </label>
+          {(tags.length > 0 || filters.tag) && (
+            <label className={plannerLabel}>
+              Filter by tag
+              <select value={filters.tag} onChange={(event) => onChange({ tag: event.target.value })} className={plannerField}>
+                <option value="">All tags</option>
+                {tags.map((tag) => <option key={tag}>{tag}</option>)}
+              </select>
+            </label>
+          )}
           <label className={plannerLabel}>
             Sort entries
             <select value={filters.sort} onChange={(event) => onChange({ sort: event.target.value })} className={plannerField}>
@@ -309,7 +314,7 @@ function FavouriteButton({ entry, onToggle }) {
     <button
       type="button"
       onClick={() => onToggle(entry)}
-      aria-label={`Favourite: ${journalTitle(entry)}`}
+      aria-label={`Favourite: ${entryLabel(entry)}`}
       aria-pressed={entry.favourite}
       className={`shrink-0 rounded-lg p-2 hover:bg-teal-400/10 ${entry.favourite ? "text-teal-300" : "text-slate-400"}`}
     >
@@ -318,12 +323,13 @@ function FavouriteButton({ entry, onToggle }) {
   );
 }
 
-function EntryMetadata({ entry, showType }) {
+function EntryMetadata({ entry, showType, showDate = true }) {
   const parts = [showType ? journalTabs[entry.type].label : "", entry.category, entry.mood, entry.author].filter(Boolean);
+  if (!showDate && !parts.length) return null;
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-400">
-      <time dateTime={entry.date}>{displayPlannerDate(entry.date)}</time>
-      {parts.map((part, index) => <span key={index} className="wrap-anywhere">· {part}</span>)}
+      {showDate && <time dateTime={entry.date} className="font-medium text-slate-300">{displayPlannerDate(entry.date)}</time>}
+      {parts.map((part, index) => <span key={index} className="wrap-anywhere">{(showDate || index > 0) && "· "}{part}</span>)}
     </div>
   );
 }
@@ -336,8 +342,9 @@ function JournalReader({ entry, onBack, onFavourite, onEdit }) {
         <button type="button" onClick={() => onEdit(entry)} className={plannerSecondary}>Edit Entry</button>
         <FavouriteButton entry={entry} onToggle={onFavourite} />
       </div>
-      <h3 className="text-2xl font-semibold wrap-anywhere">{journalTitle(entry)}</h3>
-      <EntryMetadata entry={entry} />
+      <h3 className="text-2xl font-semibold wrap-anywhere"><time dateTime={entry.date}>{displayPlannerDate(entry.date)}</time></h3>
+      <EntryMetadata entry={entry} showDate={false} />
+      {entry.title?.trim() && <p className="mt-2 font-medium text-slate-200 wrap-anywhere">{entry.title}</p>}
       {entry.tags?.length > 0 && <p className="mt-2 text-sm text-teal-300 wrap-anywhere">{entry.tags.join(" · ")}</p>}
       <div className="mt-4 border-t border-slate-700 pt-4">
         <JournalContent document={entry.content} />

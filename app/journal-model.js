@@ -85,13 +85,17 @@ export function journalText(node) {
   return (node.content ?? []).map(journalText).join(["paragraph", "heading"].includes(node.type) ? "" : "\n");
 }
 
+function validEntryMetadata({ title, tags }) {
+  return (title === undefined || string(title)) &&
+    (tags === undefined || (Array.isArray(tags) && tags.every(validTag)));
+}
+
 function validFields(fields, partial = false) {
   if (!fields || !Object.hasOwn(journalTabs, fields.type) ||
-      !(partial && fields.date === "" || isCalendarDate(fields.date)) || !string(fields.title) ||
+      !(partial && fields.date === "" || isCalendarDate(fields.date)) || !validEntryMetadata(fields) ||
       !validJournalDocument(fields.content)) return false;
-  if ((fields.type !== "inspiration" || fields.tags !== undefined) && (!Array.isArray(fields.tags) || !fields.tags.every(validTag))) return false;
   if (fields.type === "diary") return fields.mood === "" || diaryMoods.includes(fields.mood);
-  if (fields.type === "notebook") return string(fields.category) && (partial || Boolean(fields.title.trim()));
+  if (fields.type === "notebook") return string(fields.category);
   return string(fields.author) && inspirationCategories.includes(fields.category) && validJournalDocument(fields.reflection);
 }
 
@@ -150,15 +154,18 @@ export function entryType(entry) {
 export function journalEntryView(entry) {
   if (entry.type) return entry;
   return {
-    ...entry, type: "inspiration", title: "", date: localDate(Date.parse(entry.createdAt)),
+    ...entry, type: "inspiration", date: localDate(Date.parse(entry.createdAt)),
+    title: string(entry.title) ? entry.title : undefined,
+    tags: Array.isArray(entry.tags) ? entry.tags.filter(validTag) : undefined,
     content: textDocument(entry.quote), reflection: textDocument(entry.reflection),
     favourite: Boolean(entry.favourite), updatedAt: entry.createdAt,
   };
 }
 
-export function journalTitle(entry) {
-  return entry.title.trim() || journalText(entry.content).trim().split("\n")[0].slice(0, 88) ||
-    (entry.type === "diary" ? "Untitled diary entry" : "Untitled entry");
+export function journalPreview(entry) {
+  const text = normalizeGoalCategory(journalText(entry.content));
+  const characters = Array.from(text);
+  return characters.length <= 140 ? text : characters.slice(0, 140).join("").trimEnd() + "…";
 }
 
 export function journalRevision(entry) {
@@ -173,8 +180,9 @@ export function journalRevision(entry) {
 
 export function newJournalDraft(id, type, date, original = null) {
   const entry = original ? journalEntryView(original) : null;
-  const fields = { type, date: entry?.date ?? date, title: entry?.title ?? "", content: entry?.content ?? textDocument() };
-  fields.tags = entry?.tags ?? [];
+  const fields = { type, date: entry?.date ?? date, content: entry?.content ?? textDocument() };
+  if (entry?.title !== undefined) fields.title = entry.title;
+  if (entry?.tags !== undefined) fields.tags = entry.tags;
   if (type === "diary") fields.mood = entry?.mood ?? "";
   if (type === "notebook") fields.category = entry?.category ?? "";
   if (type === "inspiration") {
@@ -209,7 +217,6 @@ export function publishJournalDraft(journal, draft, dateTime, { copyId, expected
     }
   }
   if (!isCalendarDate(draft.fields.date)) throw new Error("Choose a valid date.");
-  if (draft.fields.type === "notebook" && !draft.fields.title.trim()) throw new Error("Enter a title for this note.");
   if (!journalText(draft.fields.content).trim()) throw new Error("Write something before saving this entry.");
 
   const existing = draft.entryId && !copyId ? journal.entries.find(({ id }) => id === draft.entryId) : null;
@@ -221,7 +228,7 @@ export function publishJournalDraft(journal, draft, dateTime, { copyId, expected
     throw new JournalConflictError("This entry was already saved. Save as a new entry to keep another copy.");
   }
   const entry = {
-    ...draft.fields, id, title: draft.fields.title.trim(),
+    ...draft.fields, id,
     createdAt: existing?.createdAt ?? dateTime, updatedAt: dateTime, favourite: Boolean(existing?.favourite),
   };
   if (!validJournalEntry(entry)) throw new Error("The entry contains unsupported formatting or fields.");
@@ -252,14 +259,16 @@ export function addNotebookCategory(journal, value) {
 }
 
 export function filterJournalEntries(entries, filter) {
-  const query = (filter.query ?? "").trim().toLowerCase();
+  const query = keyFor(filter.query);
   return entries.filter((entry) => {
     if ((filter.type && filter.type !== entry.type) || (filter.favourite && !entry.favourite) ||
         (filter.from && entry.date < filter.from) || (filter.to && entry.date > filter.to) ||
         (filter.category && keyFor(entry.category) !== keyFor(filter.category)) ||
         (filter.tag && !entry.tags?.some((tag) => keyFor(tag) === keyFor(filter.tag)))) return false;
-    return !query || [entry.title, journalText(entry.content), entry.author, entry.category, entry.tags?.join(" "), entry.reflection && journalText(entry.reflection)]
-      .some((field) => field?.toLowerCase().includes(query));
+    return !query || [
+      journalText(entry.content), entry.mood, entry.category, entry.author,
+      entry.reflection && journalText(entry.reflection), entry.title, entry.tags?.join(" "),
+    ].some((field) => keyFor(field).includes(query));
   }).sort((first, second) => {
     const comparison = first.date.localeCompare(second.date) || Date.parse(first.createdAt) - Date.parse(second.createdAt);
     return filter.sort === "oldest" ? comparison : -comparison;

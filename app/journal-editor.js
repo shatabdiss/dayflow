@@ -46,10 +46,11 @@ function Tool({ label, active, disabled, onClick, children }) {
   );
 }
 
-export default function JournalEditor({ label, content, onChange, compact = false }) {
+export default function JournalEditor({ label, content, onChange, compact = false, autoFocus = false }) {
   const editor = useEditor({
     extensions,
     content,
+    autofocus: autoFocus,
     immediatelyRender: false,
     shouldRerenderOnTransaction: false,
     editorProps: {

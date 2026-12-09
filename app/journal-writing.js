@@ -5,22 +5,12 @@ import { writeJournal } from "./notes-storage";
 import { plannerField, plannerId, plannerLabel, plannerPrimary, plannerSecondary } from "./planner-ui";
 import { normalizeGoalCategory } from "./goal-categories";
 
-function parseTags(text) {
-  const tags = new Map();
-  for (const part of text.split(",")) {
-    const tag = part.trim();
-    if (tag && !tags.has(tag.toLowerCase())) tags.set(tag.toLowerCase(), tag);
-  }
-  return [...tags.values()];
-}
-
 export default function JournalWriting({ draft, persisted, categories, onClose, onPublished }) {
   const current = useRef(draft);
   const lastSaved = useRef(persisted ? draft : null);
   const dirty = useRef(false);
   const timer = useRef(null);
   const [fields, setFields] = useState(draft.fields);
-  const [tagText, setTagText] = useState(draft.fields.tags?.join(", ") ?? "");
   const [status, setStatus] = useState(persisted ? "Draft saved" : "No draft saved yet");
   const [error, setError] = useState("");
   const [canCopy, setCanCopy] = useState(false);
@@ -117,11 +107,7 @@ export default function JournalWriting({ draft, persisted, categories, onClose, 
         <p role="status" aria-live="polite" className="text-sm text-slate-300">{status}</p>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <label className={plannerLabel + " lg:col-span-2"}>
-          {type === "notebook" ? "Title" : "Title (optional)"}
-          <input name="title" value={fields.title} required={type === "notebook"} onChange={(event) => update("title", event.target.value)} className={plannerField} />
-        </label>
+      <div className="grid max-w-3xl gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <label className={plannerLabel}>
           Entry date
           <input name="date" type="date" min="0001-01-01" max="9999-12-31" required value={fields.date} onChange={(event) => update("date", event.target.value)} className={plannerField} />
@@ -172,7 +158,7 @@ export default function JournalWriting({ draft, persisted, categories, onClose, 
         )}
         {type === "inspiration" && (
           <>
-            <label className={plannerLabel + " lg:col-span-2"}>
+            <label className={plannerLabel}>
               Author or source (optional)
               <input value={fields.author} onChange={(event) => update("author", event.target.value)} className={plannerField} />
             </label>
@@ -184,16 +170,14 @@ export default function JournalWriting({ draft, persisted, categories, onClose, 
             </label>
           </>
         )}
-        <label className={plannerLabel + " lg:col-span-2"}>
-          Tags (optional, comma-separated)
-          <input value={tagText} onChange={(event) => {
-            setTagText(event.target.value);
-            update("tags", parseTags(event.target.value));
-          }} className={plannerField} />
-        </label>
       </div>
 
-      <JournalEditor label={type === "inspiration" ? "Quote or thought" : "Journal content"} content={draft.fields.content} onChange={(content) => update("content", content)} />
+      <JournalEditor
+        label={type === "inspiration" ? "Quote or thought" : "Journal content"}
+        content={draft.fields.content}
+        onChange={(content) => update("content", content)}
+        autoFocus={type === "diary" && !draft.entryId && !persisted}
+      />
       {type === "inspiration" && (
         <JournalEditor label="Reflection (optional)" content={draft.fields.reflection} onChange={(content) => update("reflection", content)} compact />
       )}

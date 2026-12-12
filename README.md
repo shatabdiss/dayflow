@@ -71,10 +71,29 @@ npm run dev
 
 DayFlow uses browser LocalStorage to save completed sessions, custom activities, the current timer, and journal entries.
 
-- No account or login is required.
+- Sign-in is optional.
 - Data remains available in the same browser after refreshing the page.
 - Data is stored separately for each browser and device.
 - Clearing browser storage may remove all saved records. Under **Data Management**, use **Export Backup** to download a complete copy. **Import Backup** lets you merge missing records or replace your data after confirmation.
+
+### Optional account setup
+
+DayFlow's email sign-in does not upload activity, journal, goal or planner data. The existing data and JSON backup tools still work in the same browser, signed in or signed out.
+
+1. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in your private `.env.local`. Use the Supabase **publishable** key. Set the same public variables in Vercel before rebuilding for production.
+2. Apply the [initial migration](supabase/migrations/20261212000000_dayflow_initial_schema.sql) once. Choose one method:
+   - **Supabase Dashboard**. Open **SQL Editor**, paste the entire migration file into a new query, and run it.
+   - **Supabase CLI**. From the project root, run `supabase init` if the CLI has not been initialized, then run `supabase login`, `supabase link --project-ref <project-ref>`, `supabase db push --dry-run`, then `supabase db push` after reviewing the migration list. If you already applied it through the Dashboard and later switch to the CLI, mark the existing migration applied with `supabase migration repair 20261212000000 --status applied` before pushing future migrations.
+3. Keep Supabase’s default clickable **Magic link** and **Confirm sign up** templates. Under **Authentication → URL Configuration**, add both exact redirect URLs:
+   - `http://localhost:3000/auth/callback`
+   - `https://get-dayflow.vercel.app/auth/callback`
+4. Restart the local app or rebuild the deployed app. Choose **Sign in** for an existing account or **Create an account** for a new one. Open the newest email link in the same browser profile that requested it. Under **Account**, check the signed-in email and reload to verify the session persists. **Continue without an account** keeps DayFlow usable locally.
+
+A confirmation or sign-in link can only be used once. If it is rejected, request a fresh link from DayFlow. Supabase’s default mail service has delivery restrictions for addresses outside the project team.
+
+The [RLS assertions](supabase/tests/owner_access.sql) are for a disposable database after the migration. They create and roll back two test users and exercise all tables as authenticated owners, another account, and the anonymous role.
+
+[Supabase email link setup](https://supabase.com/docs/guides/auth/auth-email-passwordless) · [Supabase redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls) · [Supabase custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp)
 
 ## 🌐 Deployment
 

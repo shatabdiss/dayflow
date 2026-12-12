@@ -9,6 +9,7 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@supabase/supabase-js": "2.120.0",
     "@tiptap/extension-text-align": "3.35.2",
     "@tiptap/pm": "3.35.2",
     "@tiptap/react": "3.35.2",

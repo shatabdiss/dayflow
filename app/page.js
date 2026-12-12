@@ -51,6 +51,7 @@ import {
   subscribeToTracker,
   summarizeToday,
 } from "./tracker";
+import Account from "./account";
 import ActivityHistory from "./activity-history";
 import { filterActivityHistory } from "./activity-history-model";
 import MyJournal from "./thoughts";
@@ -324,6 +325,7 @@ export default function Home() {
             <a href="#thoughts" className="rounded-lg px-2 py-2 hover:bg-teal-400/10 hover:text-teal-300">My Journal</a>
             <a href="#data-management" className="rounded-lg px-2 py-2 hover:bg-teal-400/10 hover:text-teal-300">Data</a>
           </nav>
+          <Account />
         </div>
       </header>
 

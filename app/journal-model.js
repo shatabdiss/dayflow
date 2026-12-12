@@ -109,7 +109,7 @@ export function validJournalEntry(entry) {
     validFields(entry) && Boolean(journalText(entry.content).trim());
 }
 
-function validDraft(draft) {
+export function validDraft(draft) {
   return validId(draft?.id) && validTime(draft.updatedAt) &&
     (draft.entryId === null ? draft.baseRevision === null : validId(draft.entryId) && string(draft.baseRevision)) &&
     validFields(draft.fields, true);

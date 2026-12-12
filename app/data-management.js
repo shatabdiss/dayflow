@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Database, Download, Info, Upload } from "lucide-react";
 import { backupFilename, createBackup, parseBackup, restoreBackup } from "./backup";
+import MigrationPreview from "./migration-preview";
 import { notifyNotesChanged } from "./notes-storage";
 import { notifyTrackerChanged } from "./tracker";
 
@@ -145,6 +146,7 @@ export default function DataManagement({ onExportCsv, onRestored }) {
         <button type="button" onClick={() => warningDialog.current.showModal()} className={secondaryButton}>
           <Info size={17} aria-hidden="true" /> View Storage Warning
         </button>
+        <MigrationPreview />
       </div>
       {status && <p role="status" className="mt-4 text-teal-300">{status}</p>}
       {error && <p role="alert" className="mt-4 text-rose-300">{error}</p>}

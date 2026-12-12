@@ -96,7 +96,7 @@ function validSessionCredits(credits, snapshot) {
   return new Set(ids).size === ids.length;
 }
 
-function validSnapshot(snapshot, strict) {
+export function validSnapshot(snapshot, strict) {
   return typeof snapshot?.key === "string" && isCalendarDate(snapshot.start) &&
     (snapshot.end === "" || (isCalendarDate(snapshot.end) && snapshot.start <= snapshot.end)) &&
     (snapshot.end === "" ? snapshot.key === "once" : /^(daily|weekly|monthly):/.test(snapshot.key) && snapshot.key.endsWith(":" + snapshot.start)) &&
@@ -106,6 +106,11 @@ function validSnapshot(snapshot, strict) {
     typeof snapshot.completed === "boolean" &&
     (snapshot.sessionCredits === undefined || validSessionCredits(snapshot.sessionCredits, snapshot)) &&
     (!strict || (validPeriodRange(snapshot) && (!snapshot.completed || reachedTarget(snapshot))));
+}
+
+export function validManualEntry(entry) {
+  return isCalendarDate(entry?.date) && typeof entry.unit === "string" && entry.unit.length > 0 &&
+    validQuantity(entry.quantity) && entry.quantity > 0 && (entry.unit !== "days" || entry.quantity === 1);
 }
 
 function validPause(pause) {
@@ -128,8 +133,7 @@ function validGoal(goal, strict = false) {
   if (goal.version === undefined) return validLegacyGoal(goal);
   return goal.version === 2 && validGoalFields(goal) &&
     ["active", "paused", "archived"].includes(goal.state) &&
-    isUniqueList(goal.entries, (entry) => isCalendarDate(entry?.date) && typeof entry.unit === "string" && entry.unit.length > 0 &&
-      validQuantity(entry.quantity) && entry.quantity > 0 && (entry.unit !== "days" || entry.quantity === 1),
+    isUniqueList(goal.entries, validManualEntry,
       (entry) => entry.date + ":" + entry.unit) &&
     isUniqueList(goal.history, (snapshot) => validSnapshot(snapshot, strict), (snapshot) => snapshot.key) &&
     Array.isArray(goal.pauses) && goal.pauses.every((pause, index, pauses) => validPause(pause) &&

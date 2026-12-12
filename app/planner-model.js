@@ -13,7 +13,7 @@ const taskStatuses = ["pending", "completed", "postponed", "cancelled"];
 const isTime = (value) => value === "" || (typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value));
 const text = (value, max) => typeof value === "string" && value.length <= max;
 const title = (value) => text(value, 160) && Boolean(value.trim());
-const isPlannerDate = (value) => isCalendarDate(value) && value >= "0001-01-01";
+export const isPlannerDate = (value) => isCalendarDate(value) && value >= "0001-01-01";
 const id = (value) => typeof value === "string" && Boolean(value.trim());
 const emptyReflection = () => Object.fromEntries(Object.keys(reflectionQuestions).map((key) => [key, ""]));
 
@@ -62,14 +62,14 @@ export function plannerMonthDays(month) {
   });
 }
 
-function validTask(task) {
+export function validTask(task) {
   return id(task?.id) && title(task.title) && text(task.description, 1000) &&
     plannerPriorities.includes(task.priority) && taskStatuses.includes(task.status) &&
     isTime(task.startTime) && isTime(task.endTime) &&
     (!task.startTime || !task.endTime || task.endTime >= task.startTime);
 }
 
-function validReflection(reflection) {
+export function validReflection(reflection) {
   return reflection && Object.keys(reflectionQuestions).every((key) => text(reflection[key], 2000));
 }
 
@@ -84,7 +84,7 @@ function validPlan(plan) {
     plan.topPriorities.length <= 3;
 }
 
-function validHabit(habit) {
+export function validHabit(habit) {
   return id(habit?.id) && title(habit.title) && isPlannerDate(habit.startDate) &&
     (habit.endDate === "" || (isPlannerDate(habit.endDate) && habit.endDate >= habit.startDate));
 }

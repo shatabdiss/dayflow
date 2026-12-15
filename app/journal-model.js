@@ -168,6 +168,15 @@ export function journalPreview(entry) {
   return characters.length <= 140 ? text : characters.slice(0, 140).join("").trimEnd() + "…";
 }
 
+export function sameJournalDraft(left, right) {
+  const encode = (value) => JSON.stringify(value, (_key, nested) =>
+    nested && typeof nested === "object" && !Array.isArray(nested)
+      ? Object.fromEntries(Object.entries(nested).sort(([first], [second]) => first.localeCompare(second)))
+      : nested
+  );
+  return encode(left) === encode(right);
+}
+
 export function journalRevision(entry) {
   // Include the saved fields so a restored copy with the same ID and date is still detected.
   const serialized = JSON.stringify(entry);
@@ -178,7 +187,7 @@ export function journalRevision(entry) {
   return `${entry.updatedAt ?? entry.createdAt}:${(hash >>> 0).toString(16)}`;
 }
 
-export function newJournalDraft(id, type, date, original = null) {
+export function newJournalDraft(id, type, date, original = null, revisionFor = journalRevision) {
   const entry = original ? journalEntryView(original) : null;
   const fields = { type, date: entry?.date ?? date, content: entry?.content ?? textDocument() };
   if (entry?.title !== undefined) fields.title = entry.title;
@@ -190,7 +199,7 @@ export function newJournalDraft(id, type, date, original = null) {
     fields.author = entry?.author ?? "";
     fields.reflection = entry?.reflection ?? textDocument();
   }
-  return { id, entryId: original?.id ?? null, baseRevision: original ? journalRevision(original) : null, fields, updatedAt: new Date().toISOString() };
+  return { id, entryId: original?.id ?? null, baseRevision: original ? revisionFor(original) : null, fields, updatedAt: new Date().toISOString() };
 }
 
 class JournalConflictError extends Error {
@@ -203,16 +212,16 @@ class JournalConflictError extends Error {
 export function putJournalDraft(journal, draft, expected) {
   if (!validDraft(draft)) throw new Error("The draft contains unsupported formatting or fields.");
   const stored = journal.drafts.find(({ id }) => id === draft.id) ?? null;
-  if (JSON.stringify(stored) !== JSON.stringify(expected)) {
+  if (!sameJournalDraft(stored, expected)) {
     throw new JournalConflictError("This draft changed in another tab. Reopen it or save your writing as a new entry.");
   }
   return { ...journal, drafts: [draft, ...journal.drafts.filter(({ id }) => id !== draft.id)] };
 }
 
-export function publishJournalDraft(journal, draft, dateTime, { copyId, expected } = {}) {
+export function publishJournalDraft(journal, draft, dateTime, { copyId, expected, revisionFor = journalRevision } = {}) {
   if (expected !== undefined) {
     const stored = journal.drafts.find(({ id }) => id === draft.id) ?? null;
-    if (JSON.stringify(stored) !== JSON.stringify(expected) && !copyId) {
+    if (!sameJournalDraft(stored, expected) && !copyId) {
       throw new JournalConflictError("This draft changed in another tab. Reopen it or save your writing as a new entry.");
     }
   }
@@ -220,7 +229,7 @@ export function publishJournalDraft(journal, draft, dateTime, { copyId, expected
   if (!journalText(draft.fields.content).trim()) throw new Error("Write something before saving this entry.");
 
   const existing = draft.entryId && !copyId ? journal.entries.find(({ id }) => id === draft.entryId) : null;
-  if (draft.entryId && !copyId && (!existing || journalRevision(existing) !== draft.baseRevision)) {
+  if (draft.entryId && !copyId && (!existing || (revisionFor(existing) !== draft.baseRevision && journalRevision(existing) !== draft.baseRevision))) {
     throw new JournalConflictError("The saved entry changed. Save as a new entry to keep both copies.");
   }
   const id = copyId ?? draft.entryId ?? draft.id;
@@ -233,7 +242,7 @@ export function publishJournalDraft(journal, draft, dateTime, { copyId, expected
   };
   if (!validJournalEntry(entry)) throw new Error("The entry contains unsupported formatting or fields.");
   const canRemoveDraft = !copyId || expected === undefined ||
-    JSON.stringify(journal.drafts.find((item) => item.id === draft.id) ?? null) === JSON.stringify(expected);
+    sameJournalDraft(journal.drafts.find((item) => item.id === draft.id) ?? null, expected);
   return {
     ...journal,
     entries: [entry, ...journal.entries.filter((item) => item.id !== id)],

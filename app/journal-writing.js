@@ -5,7 +5,7 @@ import { writeJournal } from "./notes-storage";
 import { plannerField, plannerId, plannerLabel, plannerPrimary, plannerSecondary } from "./planner-ui";
 import { normalizeGoalCategory } from "./goal-categories";
 
-export default function JournalWriting({ draft, persisted, categories, onClose, onPublished }) {
+export default function JournalWriting({ draft, persisted, categories, onClose, onPublished, saveJournal = writeJournal, revisionFor }) {
   const current = useRef(draft);
   const lastSaved = useRef(persisted ? draft : null);
   const dirty = useRef(false);
@@ -24,7 +24,7 @@ export default function JournalWriting({ draft, persisted, categories, onClose, 
     if (!dirty.current) return true;
     const next = { ...current.current, updatedAt: new Date().toISOString() };
     try {
-      writeJournal((journal) => putJournalDraft(journal, next, lastSaved.current));
+      saveJournal((journal) => putJournalDraft(journal, next, lastSaved.current));
       lastSaved.current = next;
       current.current = next;
       dirty.current = false;
@@ -41,7 +41,7 @@ export default function JournalWriting({ draft, persisted, categories, onClose, 
       }
       return false;
     }
-  }, []);
+  }, [saveJournal]);
 
   useEffect(() => {
     function pageLeaving() { flush(false); }
@@ -72,8 +72,8 @@ export default function JournalWriting({ draft, persisted, categories, onClose, 
     window.clearTimeout(timer.current);
     const copyId = copy ? plannerId() : undefined;
     try {
-      writeJournal((journal) => publishJournalDraft(journal, current.current, new Date().toISOString(), {
-        copyId, expected: lastSaved.current,
+      saveJournal((journal) => publishJournalDraft(journal, current.current, new Date().toISOString(), {
+        copyId, expected: lastSaved.current, revisionFor,
       }));
       dirty.current = false;
       onPublished(copyId ?? draft.entryId ?? draft.id);
@@ -86,7 +86,7 @@ export default function JournalWriting({ draft, persisted, categories, onClose, 
 
   function saveCategory() {
     try {
-      writeJournal((journal) => addNotebookCategory(journal, categoryName));
+      saveJournal((journal) => addNotebookCategory(journal, categoryName));
       update("category", normalizeGoalCategory(categoryName));
       setAddingCategory(false);
       setCategoryName("");

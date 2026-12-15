@@ -26,11 +26,11 @@ export function filterActivityHistory(records, range) {
 
 const earliestDay = "0001-01-01";
 
-export function activityHistoryNavigation(today, selected, range) {
+export function activityHistoryNavigation(today, selected, range, { earliest = earliestDay, latest = today } = {}) {
   if (!today || invalidDateRange(range)) return null;
   const { startDate, endDate } = range;
-  const first = startDate && startDate > earliestDay ? startDate : earliestDay;
-  const last = endDate && endDate < today ? endDate : today;
+  const first = startDate && startDate > earliest ? startDate : earliest;
+  const last = endDate && endDate < latest ? endDate : latest;
   if (first > last) return null;
 
   const requested = selected || today;
@@ -39,7 +39,7 @@ export function activityHistoryNavigation(today, selected, range) {
     day,
     previous: day > first ? shiftPlannerDate(day, -1) : "",
     next: day < last ? shiftPlannerDate(day, 1) : "",
-    canReturnToday: day < today && last === today,
+    canReturnToday: day !== today && today >= first && today <= last,
   };
 }
 

@@ -9,9 +9,9 @@ import {
   displayPlannerDate, PlannerCalendar, plannerField, plannerId, plannerLabel, plannerPrimary, plannerSecondary,
 } from "./planner-ui";
 
-export default function DailyPlanner({ planner, today, ready, onSave }) {
-  const [expanded, setExpanded] = useState(false);
-  const [selectedDate, setSelectedDate] = useState("");
+export default function DailyPlanner({ planner, today, ready, onSave, readOnly = false, initialDate = "" }) {
+  const [expanded, setExpanded] = useState(readOnly);
+  const [selectedDate, setSelectedDate] = useState(initialDate);
   const editedForms = useRef(new Set());
   const initialNewDate = useRef("");
   const [newDate, setNewDate] = useState(null);
@@ -23,6 +23,7 @@ export default function DailyPlanner({ planner, today, ready, onSave }) {
   const progress = expanded && date && today ? plannerProgress(planner, date, today) : null;
 
   function change(update, reportError = setError) {
+    if (readOnly) return false;
     try {
       const next = update(planner);
       if (next === planner) {
@@ -105,7 +106,7 @@ export default function DailyPlanner({ planner, today, ready, onSave }) {
               {plan ? "Open Plan" : "Open Planner"}
             </button>
           )}
-          <button
+          {!readOnly && <button
             type="button"
             disabled={!ready || !today || newDate !== null}
             aria-controls="daily-planner-body"
@@ -114,7 +115,7 @@ export default function DailyPlanner({ planner, today, ready, onSave }) {
             className={plannerPrimary + " inline-flex items-center gap-2"}
           >
             <Plus size={16} aria-hidden="true" /> New Plan
-          </button>
+          </button>}
         </div>
       </div>
       {!expanded && plan && (
@@ -166,7 +167,7 @@ export default function DailyPlanner({ planner, today, ready, onSave }) {
             <div className="min-w-0 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-semibold">{displayPlannerDate(date)}</h3>
-                {plan && (
+                {!readOnly && plan && (
                   <button
                     type="button"
                     className={plannerSecondary}
@@ -178,18 +179,18 @@ export default function DailyPlanner({ planner, today, ready, onSave }) {
               <PlannerDashboard progress={progress} />
               {plan ? (
                 <div key={`plan-${date}`} className="space-y-4">
-                  <PlannerWriting plan={plan} kind="intention" onChange={change} onDraftChange={markEdited} />
-                  <PlannerTasks plan={plan} today={today} onChange={change} onDraftChange={markEdited} />
+                  <PlannerWriting readOnly={readOnly} plan={plan} kind="intention" onChange={change} onDraftChange={markEdited} />
+                  <PlannerTasks readOnly={readOnly} plan={plan} today={today} onChange={change} onDraftChange={markEdited} />
                 </div>
               ) : (
                 <div className="dashboard-inset flex flex-wrap items-center justify-between gap-2 rounded-xl p-3">
                   <p className="text-sm text-slate-300">There’s no plan for this date.</p>
-                  <button type="button" disabled={!ready} onClick={() => openPlan(date)} className={plannerPrimary}>Plan This Day</button>
+                  {!readOnly && <button type="button" disabled={!ready} onClick={() => openPlan(date)} className={plannerPrimary}>Plan This Day</button>}
                 </div>
               )}
 
-              <PlannerHabits key={`habits-${date}`} progress={progress} day={date} today={today} onChange={change} onDraftChange={markEdited} />
-              {plan && <PlannerWriting key={`reflection-${date}`} plan={plan} kind="reflection" onChange={change} onDraftChange={markEdited} />}
+              <PlannerHabits readOnly={readOnly} key={`habits-${date}`} progress={progress} day={date} today={today} onChange={change} onDraftChange={markEdited} />
+              {plan && <PlannerWriting readOnly={readOnly} key={`reflection-${date}`} plan={plan} kind="reflection" onChange={change} onDraftChange={markEdited} />}
             </div>
           </div>
         )}
@@ -220,7 +221,7 @@ function PlannerDashboard({ progress }) {
   );
 }
 
-function PlannerWriting({ plan, kind, onChange, onDraftChange }) {
+function PlannerWriting({ plan, kind, readOnly, onChange, onDraftChange }) {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const intention = kind === "intention";
@@ -259,21 +260,22 @@ function PlannerWriting({ plan, kind, onChange, onDraftChange }) {
             name={field}
             rows={2}
             maxLength={intention ? 280 : 2000}
+            readOnly={readOnly}
             defaultValue={intention ? plan.intention : plan.reflection[field]}
             className={plannerField}
           />
         </label>
       ))}
-      <div className="flex flex-wrap items-center gap-2">
+      {!readOnly && <div className="flex flex-wrap items-center gap-2">
         <button type="submit" className={plannerSecondary}>{intention ? "Save Intention" : "Save Reflection"}</button>
         {saved && <p role="status" className="text-sm text-teal-300">Saved.</p>}
         {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
-      </div>
+      </div>}
     </form>
   );
 }
 
-function PlannerHabits({ day, today, progress, onChange, onDraftChange }) {
+function PlannerHabits({ day, today, progress, readOnly, onChange, onDraftChange }) {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
@@ -295,7 +297,7 @@ function PlannerHabits({ day, today, progress, onChange, onDraftChange }) {
     <section aria-labelledby="planner-habits-title" className="dashboard-inset space-y-2 rounded-xl p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 id="planner-habits-title" className="font-semibold">Daily Habits</h4>
-        {!adding && <button type="button" onClick={() => setAdding(true)} className={plannerSecondary}>Add Habit</button>}
+        {!readOnly && !adding && <button type="button" onClick={() => setAdding(true)} className={plannerSecondary}>Add Habit</button>}
       </div>
       {adding && (
         <form aria-label="New habit" onSubmit={add} className="flex flex-wrap items-end gap-2">
@@ -326,7 +328,7 @@ function PlannerHabits({ day, today, progress, onChange, onDraftChange }) {
                   <input
                     type="checkbox"
                     checked={completedToday}
-                    disabled={!scheduledToday || day > today}
+                    disabled={readOnly || !scheduledToday || day > today}
                     className="mt-0.5 size-4 shrink-0 accent-teal-300"
                     onChange={(event) => onChange((planner) => checkPlannerHabit(planner, habit.id, day, event.target.checked, today), setError)}
                   />
@@ -334,7 +336,7 @@ function PlannerHabits({ day, today, progress, onChange, onDraftChange }) {
                 </label>
                 <p className="mt-1 text-xs text-slate-400">{weekCompleted} / {weekTotal} scheduled days this week</p>
               </div>
-              {!habit.endDate && day === today && (
+              {!readOnly && !habit.endDate && day === today && (
                 <button type="button" aria-label={`Archive habit: ${habit.title}`} onClick={() => onChange((planner) => archivePlannerHabit(planner, habit.id, today), setError)} className={plannerSecondary}>Archive</button>
               )}
             </li>

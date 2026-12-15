@@ -2,17 +2,23 @@ import { useEffect, useRef, useState } from "react";
 import { Database, Download, Info, Upload } from "lucide-react";
 import { backupFilename, createBackup, parseBackup, restoreBackup } from "./backup";
 import MigrationPreview from "./migration-preview";
-import { notifyNotesChanged } from "./notes-storage";
-import { notifyTrackerChanged } from "./tracker";
+import { readJournal, notesStorageKey, notifyNotesChanged } from "./notes-storage";
+import { readTracker, trackerStorageKey, notifyTrackerChanged } from "./tracker";
 
 const warningKey = "dayFlowStorageWarningAcknowledged";
 const dialogStyle = "dashboard-panel fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto p-5 text-slate-100 sm:p-6 backdrop:bg-slate-950/80";
 const primaryButton = "inline-flex items-center justify-center gap-2 rounded-xl bg-teal-300 px-4 py-2 font-semibold text-slate-950 hover:bg-teal-200";
 const secondaryButton = "dashboard-inset inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 font-semibold text-teal-300 hover:border-teal-400";
 
-function downloadBackup() {
+function cloudBackupStorage({ tracker, journal }, includeKeys = false) {
+  const history = includeKeys ? tracker.history : tracker.history.map(({ sessionKey: _key, ...record }) => record);
+  const data = new Map([[trackerStorageKey, JSON.stringify({ ...tracker, history })], [notesStorageKey, JSON.stringify(journal)]]);
+  return { getItem: (key) => data.get(key) ?? null, setItem: (key, value) => data.set(key, value), removeItem: (key) => data.delete(key) };
+}
+
+function downloadBackup(storage) {
   const now = new Date();
-  const backup = createBackup(localStorage, now);
+  const backup = createBackup(storage, now);
   const file = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(file);
   const link = document.createElement("a");
@@ -24,7 +30,7 @@ function downloadBackup() {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function DataManagement({ onExportCsv, onRestored }) {
+export default function DataManagement({ onExportCsv, onRestored, cloud, onCloudRestore }) {
   const [pending, setPending] = useState(null);
   const [mode, setMode] = useState("");
   const [status, setStatus] = useState("");
@@ -36,13 +42,14 @@ export default function DataManagement({ onExportCsv, onRestored }) {
   const importDialog = useRef(null);
 
   useEffect(() => {
+    if (cloud) return;
     try {
       if (localStorage.getItem(warningKey)) return;
     } catch {
       // The warning still applies when storage is unavailable.
     }
     warningDialog.current.showModal();
-  }, []);
+  }, [cloud]);
 
   useEffect(() => {
     if (pending) importDialog.current.showModal();
@@ -63,7 +70,7 @@ export default function DataManagement({ onExportCsv, onRestored }) {
     showStatus("");
     showError("");
     try {
-      downloadBackup();
+      downloadBackup(cloud ? cloudBackupStorage(cloud) : localStorage);
       showStatus("Your backup download has started.");
     } catch (failure) {
       showError(failure.message || "DayFlow couldn’t export a backup.");
@@ -94,19 +101,29 @@ export default function DataManagement({ onExportCsv, onRestored }) {
 
   function finishImport(event) {
     event.preventDefault();
-    if (!pending || !mode) return;
+    if (!pending || !mode || (cloud && !onCloudRestore)) return;
 
     try {
-      restoreBackup(localStorage, pending.backup, mode);
+      if (onCloudRestore) {
+        onCloudRestore((current) => {
+          const storage = cloudBackupStorage(current, true);
+          restoreBackup(storage, pending.backup, mode);
+          return { tracker: readTracker(storage.getItem(trackerStorageKey)), journal: readJournal(storage) };
+        });
+      } else {
+        restoreBackup(localStorage, pending.backup, mode);
+      }
     } catch (failure) {
       setDialogError(failure.message);
       return;
     }
 
-    notifyTrackerChanged();
-    notifyNotesChanged();
+    if (!cloud) {
+      notifyTrackerChanged();
+      notifyNotesChanged();
+    }
     onRestored();
-    setStatus(mode === "merge" ? "Backup merged with your data." : "Data restored from backup.");
+    setStatus(cloud ? "Backup changes queued for cloud sync." : mode === "merge" ? "Backup merged with your data." : "Data restored from backup.");
     importDialog.current.close();
   }
 
@@ -130,23 +147,27 @@ export default function DataManagement({ onExportCsv, onRestored }) {
         Data Management
       </h2>
       <p className="mb-4 max-w-3xl text-slate-300">
-        DayFlow saves your activities, goals, planner, and journal in this browser. Use a JSON backup to keep or restore a full copy. Export a CSV of completed sessions for spreadsheets.
+        {cloud
+          ? onCloudRestore
+            ? "Export a JSON backup of your cloud data, restore a backup to this account, or export completed sessions as CSV."
+            : "Export a copy of your staging records as a JSON backup or completed sessions as CSV."
+          : "DayFlow saves your activities, goals, planner, and journal in this browser. Use a JSON backup to keep or restore a full copy. Export a CSV of completed sessions for spreadsheets."}
       </p>
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
         <button type="button" onClick={() => exportBackup()} className={primaryButton}>
           <Download size={17} aria-hidden="true" /> Export Backup
         </button>
-        <button type="button" onClick={() => fileInput.current.click()} className={secondaryButton}>
+        {(!cloud || onCloudRestore) && <button type="button" onClick={() => fileInput.current.click()} className={secondaryButton}>
           <Upload size={17} aria-hidden="true" /> Import Backup
-        </button>
+        </button>}
         <input ref={fileInput} type="file" accept=".json,application/json" aria-label="Choose a DayFlow backup" onChange={selectBackup} hidden />
         <button type="button" onClick={exportCsv} className={secondaryButton}>
           <Download size={17} aria-hidden="true" /> Export CSV
         </button>
-        <button type="button" onClick={() => warningDialog.current.showModal()} className={secondaryButton}>
+        {!cloud && <button type="button" onClick={() => warningDialog.current.showModal()} className={secondaryButton}>
           <Info size={17} aria-hidden="true" /> View Storage Warning
-        </button>
-        <MigrationPreview />
+        </button>}
+        {!cloud && <MigrationPreview />}
       </div>
       {status && <p role="status" className="mt-4 text-teal-300">{status}</p>}
       {error && <p role="alert" className="mt-4 text-rose-300">{error}</p>}
@@ -172,7 +193,7 @@ export default function DataManagement({ onExportCsv, onRestored }) {
               <strong className="text-slate-100">{pending.name}</strong> contains {pending.backup.data.tracker.history.length} completed sessions, {(pending.backup.data.tracker.goals ?? []).length} goals, {(pending.backup.data.tracker.planner?.plans ?? []).length} daily plans, {pending.backup.data.notes.length} journal entries, and {(pending.backup.data.journal?.drafts ?? []).length} journal drafts.
             </p>
             <fieldset className="space-y-2">
-              <legend className="mb-2 font-semibold">Choose how to import</legend>
+              <legend className="mb-2 font-semibold">{cloud ? "Choose how to restore to your cloud account" : "Choose how to import"}</legend>
               <label className="dashboard-inset flex cursor-pointer items-start gap-3 rounded-xl p-3">
                 <input type="radio" name="import-mode" value="merge" checked={mode === "merge"} onChange={() => setMode("merge")} className="mt-1.5 accent-teal-300" />
                 <span>

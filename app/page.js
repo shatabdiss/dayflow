@@ -60,6 +60,11 @@ import DailyPlanner from "./daily-planner";
 import Goals from "./goals";
 import { localDate } from "./goal-model";
 import { goalActivityOptions } from "./goal-progress";
+import { plannerSecondary } from "./planner-ui";
+import CloudDashboard from "./staging-cloud-dashboard";
+import { cloudSyncEnabled } from "./cloud-sync";
+import { stagingProjectRef } from "./staging-migration-backup";
+import { applyTrackerChanges } from "./cloud-sync-model";
 
 const icons = {
   Study: BookOpen,
@@ -89,6 +94,7 @@ function iconForActivity(name) {
 }
 
 const serverSnapshot = () => null;
+const ignoreStorage = () => () => {};
 const dateFormat = { weekday: "short", month: "short", day: "numeric" };
 const emptyHistoryRange = { startDate: "", endDate: "" };
 
@@ -97,6 +103,17 @@ function withOtherLast(names) {
 }
 
 export default function Home() {
+  return cloudSyncEnabled || stagingProjectRef
+    ? <CloudDashboard Dashboard={Dashboard} />
+    : <Dashboard />;
+}
+
+function Dashboard({ cloud, cloudControls }) {
+  const usingCloud = Boolean(cloud);
+  const saveCloud = cloudControls?.save;
+  const readOnly = usingCloud && !saveCloud;
+  const updateCloudJournal = useCallback((change) =>
+    saveCloud(({ journal }) => ({ journal: change(journal) })), [saveCloud]);
   const [selected, setSelected] = useState("Study");
   const [description, setDescription] = useState("");
   const [now, setNow] = useState(null);
@@ -106,8 +123,10 @@ export default function Home() {
   const [historyRange, setHistoryRange] = useState(emptyHistoryRange);
   const [editingSession, setEditingSession] = useState(null);
   const [restoreCount, setRestoreCount] = useState(0);
-  const snapshot = useSyncExternalStore(subscribeToTracker, readSnapshot, serverSnapshot);
-  const tracker = useMemo(() => readTracker(snapshot), [snapshot]);
+  const snapshot = useSyncExternalStore(
+    usingCloud ? ignoreStorage : subscribeToTracker, usingCloud ? serverSnapshot : readSnapshot, serverSnapshot
+  );
+  const tracker = useMemo(() => cloud?.tracker ?? readTracker(snapshot), [cloud, snapshot]);
   const { session, history, customActivities } = tracker;
   const filteredHistory = useMemo(() => filterActivityHistory(history, historyRange), [history, historyRange]);
 
@@ -148,27 +167,49 @@ export default function Home() {
     [customActivities, history]
   );
   const goalDate = today === null ? "" : localDate(today);
+  const cloudActivityDates = useMemo(() => usingCloud
+    ? [...new Set(history.map((record) => localDate(record.date)))].sort() : [], [history, usingCloud]);
+  const currentDay = localDate();
+  const cloudActivityDate = cloudActivityDates.findLast((date) => date <= currentDay) ?? cloudActivityDates[0] ?? "";
+  const cloudPlanDates = usingCloud ? tracker.planner.plans.map(({ date }) => date).sort() : [];
+  const cloudPlanDate = cloudPlanDates.findLast((date) => date <= currentDay) ?? cloudPlanDates[0] ?? "";
   const activity = session?.activity ?? selected;
   const selectedActivity = activityNames.includes(activity) ? activity : categoryFor(activity);
 
   const persist = useCallback((changes, reportError = setStorageError) => {
+    if (readOnly) return false;
+    if (usingCloud) {
+      try {
+        cloudControls.save(({ tracker: latest }) => {
+          if (Object.entries(changes).some(([key, change]) => typeof change !== "function" && JSON.stringify(latest[key]) !== JSON.stringify(tracker[key]))) {
+            throw new Error("Cloud records changed. Reopen the item and try again.");
+          }
+          return { tracker: applyTrackerChanges(latest, changes) };
+        });
+        reportError("");
+        return true;
+      } catch (failure) {
+        reportError(failure.message);
+        return false;
+      }
+    }
     if (readSnapshot() !== snapshot) {
       reportError("The tracker changed in another tab. Try again.");
       return false;
     }
 
     try {
-      saveTracker({ ...tracker, ...changes });
+      saveTracker({ ...tracker, ...applyTrackerChanges(tracker, changes) });
       reportError("");
       return true;
     } catch {
       reportError("DayFlow couldn’t save to this browser. Check that local storage is available and try again.");
       return false;
     }
-  }, [snapshot, tracker]);
+  }, [usingCloud, readOnly, cloudControls, snapshot, tracker]);
 
   function startTimer() {
-    if (session || snapshot === null) return;
+    if (session || (!usingCloud && snapshot === null)) return;
     const time = Date.now();
     setNow(time);
     persist({
@@ -223,13 +264,13 @@ export default function Home() {
   }
 
   function deleteSession(item) {
-    if (persist({ history: history.filter((record) => record !== item) }) && editingSession?.id === item.id) {
+    if (persist({ history: history.filter((record) => record !== item) }) && (editingSession?.sessionKey ?? editingSession?.id) === (item.sessionKey ?? item.id)) {
       setEditingSession(null);
     }
   }
 
   function saveSessionEdit(changes) {
-    const current = history.find(({ id }) => id === editingSession.id);
+    const current = history.find((record) => (record.sessionKey ?? record.id) === (editingSession.sessionKey ?? editingSession.id));
     if (JSON.stringify(current) !== JSON.stringify(editingSession)) {
       return "This session changed in another tab. Cancel and reopen it to edit the latest version.";
     }
@@ -242,7 +283,7 @@ export default function Home() {
   function addCustomActivity(event) {
     event.preventDefault();
     const name = customActivityName.trim();
-    if (!name || session || snapshot === null) return;
+    if (!name || session || (!usingCloud && snapshot === null)) return;
 
     const existing = activityNames.find((item) => item.toLowerCase() === name.toLowerCase());
     if (existing || persist({ customActivities: [...customActivities, name] })) {
@@ -259,7 +300,7 @@ export default function Home() {
   }
 
   function exportCsv() {
-    const { history: completed } = readTracker(readSnapshot());
+    const completed = usingCloud ? history : readTracker(readSnapshot()).history;
     const { records, invalidRange } = filterActivityHistory(completed, historyRange);
     let error = "";
     if (invalidRange) error = "Choose valid dates before exporting.";
@@ -325,7 +366,7 @@ export default function Home() {
             <a href="#thoughts" className="rounded-lg px-2 py-2 hover:bg-teal-400/10 hover:text-teal-300">My Journal</a>
             <a href="#data-management" className="rounded-lg px-2 py-2 hover:bg-teal-400/10 hover:text-teal-300">Data</a>
           </nav>
-          <Account />
+          <Account stagingCloud={Boolean(cloudControls)} />
         </div>
       </header>
 
@@ -342,6 +383,34 @@ export default function Home() {
             </div>
           )}
         </div>
+
+        {cloudControls && (
+          <section aria-label="Data source" className="dashboard-panel mb-5 flex flex-wrap items-center justify-between gap-3 p-4">
+            <div>
+              <h2 className="font-semibold">{usingCloud ? cloudControls.label : "This Browser"}</h2>
+              <p role="status" className="text-sm text-slate-300">{readOnly ? `${cloud.recordCount} staging records loaded. This view is read-only until cloud sync is enabled.` : usingCloud ? {
+                synced: "Changes sync to your signed-in devices.",
+                saving: "Syncing changes…",
+                waiting: cloudControls.pending
+                  ? "Changes are saved on this device and will retry when the connection returns."
+                  : "Cloud connection interrupted. DayFlow will retry.",
+                conflict: "A pending change conflicts with cloud data. Export a backup of your pending changes before choosing to keep the cloud version.",
+              }[cloudControls.status] : "Changes here are saved on this device."}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {usingCloud ? (
+                <>
+                  {cloudControls.status === "conflict" ? (
+                    <button type="button" className={plannerSecondary} onClick={() => {
+                      if (window.confirm("Discard pending changes on this device and load the cloud version?")) cloudControls.discardPending();
+                    }}>Keep Cloud Version</button>
+                  ) : <button type="button" className={plannerSecondary} onClick={cloudControls.refresh}>Refresh Cloud Data</button>}
+                  <button type="button" className={plannerSecondary} onClick={cloudControls.openLocal}>Use This Browser</button>
+                </>
+              ) : <button type="button" className={plannerSecondary} onClick={cloudControls.openCloud}>{cloudControls.label ? "View " + cloudControls.label : "View Cloud Data"}</button>}
+            </div>
+          </section>
+        )}
 
         {storageError && (
           <p role="alert" className="mb-5 rounded-xl border border-rose-900 bg-rose-950/50 p-4 text-rose-200">
@@ -375,7 +444,8 @@ export default function Home() {
               </p>
             </div>
 
-            {!session && (
+            {readOnly && <p className="text-sm text-slate-300">Use This Browser to track time locally.</p>}
+            {!readOnly && !session && (
               <>
                 <input
                   value={description}
@@ -387,7 +457,7 @@ export default function Home() {
                 />
                 <button
                   onClick={startTimer}
-                  disabled={snapshot === null}
+                  disabled={!usingCloud && snapshot === null}
                   className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-300 py-3 font-semibold text-slate-950 hover:bg-teal-200"
                 >
                   <Play size={18} /> Start Timer
@@ -395,7 +465,7 @@ export default function Home() {
               </>
             )}
 
-            {session && (
+            {!readOnly && session && (
               <div className="flex gap-3">
                 {session.running ? (
                   <button
@@ -427,7 +497,7 @@ export default function Home() {
           <section className="dashboard-panel p-4 sm:p-6 lg:col-start-1 lg:row-start-2">
             <h2 className="mb-4 flex items-center gap-3 text-lg font-semibold">
               <span className="dashboard-heading-icon"><Tag size={18} aria-hidden="true" /></span>
-              Choose Activity
+              {readOnly ? "Activities" : "Choose Activity"}
             </h2>
 
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
@@ -438,7 +508,7 @@ export default function Home() {
                   <div key={name} className="relative min-w-0">
                     <button
                       type="button"
-                      disabled={!!session || snapshot === null}
+                      disabled={readOnly || !!session || (!usingCloud && snapshot === null)}
                       aria-pressed={selectedActivity === name}
                       onClick={() => setSelected(name)}
                       className={`flex h-full w-full flex-col items-center gap-2 rounded-xl border px-3 py-3.5 transition-colors ${
@@ -450,7 +520,7 @@ export default function Home() {
                       <Icon size={23} aria-hidden="true" />
                       <span className="text-sm wrap-anywhere max-w-full">{name}</span>
                     </button>
-                    {isCustom && (
+                    {!readOnly && isCustom && (
                       <button
                         type="button"
                         onClick={() => deleteCustomActivity(name)}
@@ -466,24 +536,24 @@ export default function Home() {
               })}
             </div>
 
-            <form onSubmit={addCustomActivity} className="flex gap-2 mt-5">
+            {!readOnly && <form onSubmit={addCustomActivity} className="flex gap-2 mt-5">
               <input
                 value={customActivityName}
                 onChange={(event) => setCustomActivityName(event.target.value)}
                 placeholder="Add a custom activity…"
                 aria-label="Add custom activity"
                 maxLength={60}
-                disabled={!!session || snapshot === null}
+                disabled={readOnly || !!session || (!usingCloud && snapshot === null)}
                 className="dashboard-field min-w-0 flex-1 px-3 py-2.5"
               />
               <button
                 type="submit"
-                disabled={!!session || snapshot === null || !customActivityName.trim()}
+                disabled={readOnly || !!session || (!usingCloud && snapshot === null) || !customActivityName.trim()}
                 className="rounded-xl border border-teal-400/40 bg-teal-400/10 px-4 font-semibold text-teal-300 hover:bg-teal-400/20"
               >
                 Add
               </button>
-            </form>
+            </form>}
           </section>
 
           {/* Today's Summary */}
@@ -584,8 +654,12 @@ export default function Home() {
 
         <ActivityHistory
           key={`history-${restoreCount}`}
+          initialDate={cloudActivityDate}
+          savedDates={cloudActivityDates}
+          cloudHistory={usingCloud}
+          readOnly={readOnly}
           today={goalDate}
-          ready={snapshot !== null}
+          ready={usingCloud || snapshot !== null}
           records={filteredHistory.records}
           totalCount={history.length}
           range={historyRange}
@@ -602,26 +676,31 @@ export default function Home() {
 
         <DailyPlanner
           key={`planner-${restoreCount}`}
+          initialDate={cloudPlanDate}
+          readOnly={readOnly}
           planner={tracker.planner}
           today={goalDate}
-          ready={snapshot !== null}
+          ready={usingCloud || snapshot !== null}
           onSave={persist}
         />
 
         <Goals
           key={`goals-${restoreCount}`}
+          readOnly={readOnly}
           goals={tracker.goals}
           customCategories={tracker.customGoalCategories}
           activities={goalActivities}
           completedSessions={history}
           today={goalDate}
-          ready={snapshot !== null}
+          ready={usingCloud || snapshot !== null}
           onSave={persist}
         />
 
-        <MyJournal key={`journal-${restoreCount}`} today={goalDate} />
+        <MyJournal key={`journal-${restoreCount}`} today={goalDate} cloudJournal={cloud?.journal} legacyJournalDates={cloud?.legacyJournalDates}
+          onCloudChange={saveCloud ? updateCloudJournal : undefined} />
 
-        <DataManagement onExportCsv={exportCsv} onRestored={refreshRestoredData} />
+        <DataManagement onExportCsv={exportCsv} onRestored={refreshRestoredData}
+          cloud={cloud} onCloudRestore={saveCloud} />
 
         <footer className="text-center text-slate-400 text-sm mt-8">
           DayFlow

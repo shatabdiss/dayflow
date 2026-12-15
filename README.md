@@ -78,7 +78,7 @@ DayFlow uses browser LocalStorage to save completed sessions, custom activities,
 
 ### Optional account setup
 
-DayFlow's email sign-in does not upload activity, journal, goal or planner data. The existing data and JSON backup tools still work in the same browser, signed in or signed out.
+Signing in never migrates browser data on its own. When account sync is enabled, signed-in edits are stored in the account. The browser’s data and the local backup tools remain available through **Use This Browser**.
 
 1. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in your private `.env.local`. Use the Supabase **publishable** key. Set the same public variables in Vercel before rebuilding for production.
 2. Apply the [initial migration](supabase/migrations/20261212000000_dayflow_initial_schema.sql) once. Choose one method:
@@ -94,6 +94,33 @@ A confirmation or sign-in link can only be used once. If it is rejected, request
 The [RLS assertions](supabase/tests/owner_access.sql) are for a disposable database after the migration. They create and roll back two test users and exercise all tables as authenticated owners, another account, and the anonymous role.
 
 [Supabase email link setup](https://supabase.com/docs/guides/auth/auth-email-passwordless) · [Supabase redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls) · [Supabase custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp)
+
+### Rehearse a production backup in staging
+
+1. In the browser profile with your production data, use **Data Management → Export Backup**. Keep the version-1 JSON file private. Export reads your records and downloads a copy.
+2. Copy the project reference, project URL, and **publishable key** from the Supabase project named **dayflow-staging**. Use a separate, ignored `.env.staging.local` file in the local DayFlow checkout:
+
+   ```dotenv
+   NEXT_PUBLIC_SUPABASE_URL=https://<staging-project-ref>.supabase.co
+   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<staging-publishable-key>
+   NEXT_PUBLIC_DAYFLOW_STAGING_PROJECT_REF=<staging-project-ref>
+   NEXT_PUBLIC_DAYFLOW_CLOUD_IMPORT_ENABLED=true
+   ```
+
+3. In **staging** Supabase Auth, allow the exact redirect `http://localhost:3001/auth/callback` if it is missing. Start the local staging-connected app with `node --env-file=.env.staging.local node_modules/next/dist/bin/next dev --port 3001`. Sign in at `http://localhost:3001` and open the emailed link in the browser that requested it.
+4. If you are viewing the cloud account, choose **Use This Browser**. Open **Data Management → Preview Staging Backup**, select the exported file, and verify the displayed project reference and staging account email. Use **Check Cloud Conflicts** and reconcile the preview against the production counts. Reflections share a row with their planner day, and a running or paused timer is deferred. Stop here for a dry run.
+5. After the staging upload is approved, tick the acknowledgement and choose **Import Backup to Staging**. The database aborts on a conflict without overwriting existing rows. Keep the receipt and check the verification result. **View Import Receipts** can retry verification without another upload.
+
+The staging backup reader only accepts a localhost app connected to the explicitly configured staging project. It reads the file in memory and leaves browser data alone. The regular **Import Backup** button still restores to browser storage.
+
+### Enable account sync
+
+1. In the **staging** Supabase project, confirm the existing migrations are applied and apply [the cloud sync migration](supabase/migrations/20261215000000_cloud_sync.sql). Keep both project environments separate.
+2. Run the staging app with `NEXT_PUBLIC_DAYFLOW_CLOUD_SYNC_ENABLED=true`. Sign in to the account holding the imported records. Confirm the imported data is visible. Test edits on synthetic records, then check from a second browser or device that they sync. Test start, pause, resume, and stop across browsers, plus local mode and JSON backup.
+3. After staging passes, review the production migration ledger and take a production database backup. Apply only the migrations that are missing, in filename order. Existing imports and sync transactions share an account lock. Set `NEXT_PUBLIC_DAYFLOW_CLOUD_SYNC_ENABLED=true` and `NEXT_PUBLIC_DAYFLOW_CLOUD_IMPORT_ENABLED=true` for the production Vercel build. Leave `NEXT_PUBLIC_DAYFLOW_STAGING_PROJECT_REF` unset in production.
+4. Deploy the production build. Sign in on the original browser, select **Use This Browser**, and open **Data Management → Preview Cloud Migration**. Review that browser’s records or select the original private JSON backup. Confirm your production account, review the expected 55 records, and run **Check Cloud Conflicts**. Continue with **Import to Cloud** only if the records and destination match. The import inserts missing records, accepts identical rows, and aborts on conflicts. Return to **View Cloud Data** and check the records on a second device before removing any backup copies.
+
+The original local data stays available through **Use This Browser**. New cloud edits sync automatically. If cloud authorizations or availability fail during rollout, switching the Vercel sync flag off and rebuilding restores the local dashboard while leaving cloud records intact.
 
 ## 🌐 Deployment
 

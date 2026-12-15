@@ -3,7 +3,7 @@ import { Plus, Target, Trash2 } from "lucide-react";
 import GoalCategoryManager from "./goal-category-manager";
 import { deleteCustomGoalCategory, goalCategories, normalizeGoalCategory, saveCustomGoalCategory } from "./goal-categories";
 import GoalForm, { goalField, goalLabel, goalPrimaryButton, goalSecondaryButton } from "./goal-form";
-import { createGoal, goalTypes, measurementKey, recurrenceLabels, reachedTarget, trackingMethods, unitLabel, validQuantity } from "./goal-model";
+import { createGoal, goalTypes, measurementKey, recurrenceLabels, reachedTarget, removeGoal as removeGoalFromList, trackingMethods, unitLabel, validQuantity } from "./goal-model";
 import { changeGoalState, goalProgress, manualQuantity } from "./goal-progress";
 
 const filters = ["All", "Active", "Completed", "Archived"];
@@ -25,7 +25,7 @@ function savePeriodUpdates(goal, periodUpdates) {
   return { ...goal, history: [...periods.values()] };
 }
 
-export default function Goals({ goals, customCategories, activities, completedSessions, today, ready, onSave }) {
+export default function Goals({ goals, customCategories, activities, completedSessions, today, ready, onSave, readOnly = false }) {
   const [filter, setFilter] = useState("All");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [editor, setEditor] = useState(null);
@@ -37,10 +37,10 @@ export default function Goals({ goals, customCategories, activities, completedSe
 
   // Save new periods and late credit while keeping archived achievements.
   useEffect(() => {
-    if (ready && views.some(({ periodUpdates }) => periodUpdates.length > 0)) {
+    if (!readOnly && ready && views.some(({ periodUpdates }) => periodUpdates.length > 0)) {
       onSave({ goals: views.map(({ goal, periodUpdates }) => savePeriodUpdates(goal, periodUpdates)) }, setError);
     }
-  }, [onSave, ready, views]);
+  }, [onSave, ready, readOnly, views]);
 
   const categories = [...goalCategories.filter((category) => category !== "Other"), ...customCategories, "Other"];
   const activeCategory = categories.includes(categoryFilter) ? categoryFilter : "";
@@ -108,7 +108,7 @@ export default function Goals({ goals, customCategories, activities, completedSe
 
   function removeGoal(goal) {
     if (!window.confirm(`Delete “${goal.title}” and its progress history?`)) return;
-    if (saveChanges((current) => current.filter(({ id }) => id !== goal.id)) && editor?.goal?.id === goal.id) {
+    if (onSave({ goals: (current) => removeGoalFromList(current, goal.id) }, setError) && editor?.goal?.id === goal.id) {
       setEditor(null);
     }
   }
@@ -120,14 +120,14 @@ export default function Goals({ goals, customCategories, activities, completedSe
           <span className="dashboard-heading-icon"><Target size={18} aria-hidden="true" /></span>
           Goals &amp; Targets
         </h2>
-        <button
+        {!readOnly && <button
           type="button"
           disabled={!ready || !today}
           onClick={() => { setEditor({ mode: "add" }); setError(""); }}
           className={goalPrimaryButton + " inline-flex items-center gap-2"}
         >
           <Plus size={16} aria-hidden="true" /> Add Goal
-        </button>
+        </button>}
       </div>
 
       <dl className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -139,7 +139,7 @@ export default function Goals({ goals, customCategories, activities, completedSe
         ))}
       </dl>
       {error && <p role="alert" className="mb-4 text-sm text-rose-300">{error}</p>}
-      {editor && (
+      {!readOnly && editor && (
         <GoalForm
           key={editor.goal?.id ?? "new"}
           goal={goals.find(({ id }) => id === editor.goal?.id) ?? editor.goal}
@@ -151,7 +151,7 @@ export default function Goals({ goals, customCategories, activities, completedSe
           onCancel={() => { setEditor(null); setError(""); }}
         />
       )}
-      {!editor && customCategories.length > 0 && (
+      {!readOnly && !editor && customCategories.length > 0 && (
         <GoalCategoryManager
           customCategories={customCategories}
           categories={categories}
@@ -189,6 +189,7 @@ export default function Goals({ goals, customCategories, activities, completedSe
           <li key={view.goal.id} className="dashboard-inset min-w-0 space-y-3 rounded-xl p-4">
             <GoalCard
               view={view}
+              readOnly={readOnly}
               onUpdate={(update) => updateGoal(view.goal.id, update)}
               onEdit={() => {
                 setEditor({ mode: "edit", goal: view.goal });
@@ -204,12 +205,12 @@ export default function Goals({ goals, customCategories, activities, completedSe
   );
 }
 
-function GoalCard({ view, onUpdate, onEdit, onDelete }) {
+function GoalCard({ view, readOnly, onUpdate, onEdit, onDelete }) {
   const { goal, current, status, lastDay, days } = view;
   const total = current.automatic + current.manual;
   const isReached = reachedTarget(current);
   const percent = isReached ? 100 : Math.floor(100 * total / current.target);
-  const canRecord = goal.state === "active" && !current.completed && current.start <= lastDay && goal.startDate <= lastDay;
+  const canRecord = !readOnly && goal.state === "active" && !current.completed && current.start <= lastDay && goal.startDate <= lastDay;
   const previous = current.completed ? [current, ...view.history] : view.history;
   const periodStart = current.start > goal.startDate ? current.start : goal.startDate;
 
@@ -295,7 +296,7 @@ function GoalCard({ view, onUpdate, onEdit, onDelete }) {
               ))}
             </ul>
           )}
-          <div className="flex flex-wrap gap-2">
+          {!readOnly && <div className="flex flex-wrap gap-2">
             <button type="button" onClick={onEdit} className={goalSecondaryButton}>Edit</button>
             {goal.state !== "archived" && (
               <button
@@ -316,7 +317,7 @@ function GoalCard({ view, onUpdate, onEdit, onDelete }) {
             <button type="button" onClick={onDelete} className="inline-flex items-center gap-1 rounded-xl px-3 py-2 text-sm text-rose-300 hover:bg-rose-400/10">
               <Trash2 size={16} aria-hidden="true" /> Delete
             </button>
-          </div>
+          </div>}
         </div>
       </details>
     </>

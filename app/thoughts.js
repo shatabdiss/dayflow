@@ -1,10 +1,11 @@
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { BookOpen, BookText, NotebookPen, Plus, Quote, Star } from "lucide-react";
+import { cloudJournalRevision } from "./cloud-sync-model";
 import JournalContent from "./journal-content";
 import {
   filterJournalEntries, inspirationCategories, journalEntryView, journalTabs, journalText,
-  journalPreview, newJournalDraft, notebookCategoryOptions,
+  journalPreview, newJournalDraft, notebookCategoryOptions, sameJournalDraft,
 } from "./journal-model";
 import { journalFromSnapshot, readNotesSnapshot, subscribeToNotes, writeJournal } from "./notes-storage";
 import { displayPlannerDate, PlannerCalendar, plannerField, plannerId, plannerLabel, plannerPrimary, plannerSecondary } from "./planner-ui";
@@ -17,12 +18,13 @@ const JournalWriting = dynamic(() => import("./journal-writing"), {
 const icons = { diary: BookOpen, notebook: NotebookPen, inspiration: Quote };
 const emptyFilters = { query: "", from: "", to: "", category: "", mood: "", favourite: false, sort: "newest" };
 const serverSnapshot = () => null;
+const ignoreStorage = () => () => {};
 
 function entryLabel(entry) {
   return journalPreview(entry) || (entry.date ? displayPlannerDate(entry.date) : "Draft");
 }
 
-export default function MyJournal({ today }) {
+export default function MyJournal({ today, cloudJournal, legacyJournalDates, onCloudChange }) {
   const [type, setType] = useState("diary");
   const [tabFilters, setTabFilters] = useState({});
   const [searchAll, setSearchAll] = useState(false);
@@ -32,9 +34,19 @@ export default function MyJournal({ today }) {
   const [error, setError] = useState("");
   const [pendingDeletion, setPendingDeletion] = useState(null);
   const deleteDialog = useRef(null);
-  const snapshot = useSyncExternalStore(subscribeToNotes, readNotesSnapshot, serverSnapshot);
-  const { journal, error: storageError } = useMemo(() => journalFromSnapshot(snapshot), [snapshot]);
-  const entries = useMemo(() => journal.entries.map(journalEntryView), [journal]);
+  const usingCloud = Boolean(cloudJournal);
+  const readOnly = usingCloud && !onCloudChange;
+  const snapshot = useSyncExternalStore(
+    usingCloud ? ignoreStorage : subscribeToNotes, usingCloud ? serverSnapshot : readNotesSnapshot, serverSnapshot
+  );
+  const { journal, error: storageError } = useMemo(
+    () => cloudJournal ? { journal: cloudJournal } : journalFromSnapshot(snapshot), [cloudJournal, snapshot]
+  );
+  const entries = useMemo(() => journal.entries.map((entry) => {
+    const view = journalEntryView(entry);
+    return legacyJournalDates && Object.hasOwn(legacyJournalDates, entry.id)
+      ? { ...view, date: legacyJournalDates[entry.id] } : view;
+  }), [journal, legacyJournalDates]);
   const savedEntry = entries.find(({ id }) => id === reading);
   const filters = tabFilters[type] ?? emptyFilters;
   const categoryOptions = notebookCategoryOptions(journal);
@@ -44,11 +56,12 @@ export default function MyJournal({ today }) {
     : type === "notebook" ? categoryOptions : inspirationCategories;
   const results = filterJournalEntries(entries, searchAll ? { query: allQuery } : { ...filters, type });
   const tabDrafts = journal.drafts.filter((draft) => draft.fields.type === type).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const ready = snapshot !== null && today && !storageError;
+  const ready = (usingCloud || snapshot !== null) && today && !storageError;
 
   function update(change) {
+    if (readOnly) return false;
     try {
-      writeJournal(change);
+      (onCloudChange ?? writeJournal)(change);
       setError("");
       return true;
     } catch (failure) {
@@ -79,9 +92,10 @@ export default function MyJournal({ today }) {
   function openWriter(entry = null) {
     const original = entry && journal.entries.find(({ id }) => id === entry.id);
     const savedDraft = original && journal.drafts.find((draft) => draft.entryId === original.id);
-    setWriting(savedDraft
-      ? { draft: savedDraft, persisted: true }
-      : { draft: newJournalDraft(plannerId(), entry?.type ?? type, today, original || null), persisted: false });
+    const draft = savedDraft ?? newJournalDraft(plannerId(), entry?.type ?? type, today, original || null,
+      usingCloud ? cloudJournalRevision : undefined);
+    if (!savedDraft && entry && usingCloud) draft.fields.date = entry.date;
+    setWriting({ draft, persisted: Boolean(savedDraft) });
     setError("");
     document.getElementById("thoughts")?.scrollIntoView({ block: "start" });
   }
@@ -124,7 +138,7 @@ export default function MyJournal({ today }) {
     if (!window.confirm("Discard this draft? Any published entry will be kept.")) return;
     update((data) => {
       const saved = data.drafts.find(({ id }) => id === draft.id);
-      if (saved && JSON.stringify(saved) !== JSON.stringify(draft)) {
+      if (saved && !sameJournalDraft(saved, draft)) {
         throw new Error("This draft changed in another tab. Reopen it before discarding it.");
       }
       return { ...data, drafts: data.drafts.filter(({ id }) => id !== draft.id) };
@@ -147,6 +161,8 @@ export default function MyJournal({ today }) {
           key={writing.draft.id}
           draft={writing.draft}
           persisted={writing.persisted}
+          saveJournal={onCloudChange}
+          revisionFor={usingCloud ? cloudJournalRevision : undefined}
           categories={categoryOptions}
           onClose={() => setWriting(null)}
           onPublished={(id) => { setWriting(null); setReading(id); }}
@@ -176,7 +192,7 @@ export default function MyJournal({ today }) {
           </div>
 
           {savedEntry ? (
-            <JournalReader entry={savedEntry} onBack={() => setReading("")} onFavourite={toggleFavourite} onEdit={openWriter} />
+            <JournalReader entry={savedEntry} onBack={() => setReading("")} onFavourite={readOnly ? undefined : toggleFavourite} onEdit={readOnly ? undefined : openWriter} />
           ) : (
             <>
               <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
@@ -184,22 +200,33 @@ export default function MyJournal({ today }) {
                   <h3 className="text-lg font-semibold">{journalTabs[type].label}</h3>
                   <p className="text-sm text-slate-300">{journalTabs[type].description}</p>
                 </div>
-                <button type="button" disabled={!ready} onClick={() => openWriter()} className={plannerPrimary + " inline-flex items-center gap-2"}>
+                {!readOnly && <button type="button" disabled={!ready} onClick={() => openWriter()} className={plannerPrimary + " inline-flex items-center gap-2"}>
                   <Plus size={16} aria-hidden="true" /> New Entry
-                </button>
+                </button>}
               </div>
 
               {tabDrafts.length > 0 && (
                 <section aria-labelledby="journal-drafts" className="dashboard-inset mb-4 rounded-xl p-3">
-                  <h4 id="journal-drafts" className="mb-2 font-semibold">Continue Writing</h4>
+                  <h4 id="journal-drafts" className="mb-2 font-semibold">{readOnly ? "Saved Drafts" : "Continue Writing"}</h4>
                   <ul className="divide-y divide-slate-700">
                     {tabDrafts.map((draft) => (
                       <li key={draft.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                        <span className="min-w-0 text-sm text-slate-200 wrap-anywhere">{entryLabel(draft.fields)}</span>
-                        <div className="flex flex-wrap gap-2">
+                        {readOnly ? (
+                          <details className="min-w-0 w-full">
+                            <summary className="cursor-pointer text-sm text-teal-300">{entryLabel(draft.fields)}</summary>
+                            <JournalContent document={draft.fields.content} />
+                            {draft.fields.reflection && journalText(draft.fields.reflection).trim() && (
+                              <div className="mt-2 border-l-2 border-teal-400/50 pl-3">
+                                <h5 className="font-semibold">Reflection</h5>
+                                <JournalContent document={draft.fields.reflection} />
+                              </div>
+                            )}
+                          </details>
+                        ) : <span className="min-w-0 text-sm text-slate-200 wrap-anywhere">{entryLabel(draft.fields)}</span>}
+                        {!readOnly && <div className="flex flex-wrap gap-2">
                           <button type="button" onClick={() => resumeDraft(draft)} className={plannerSecondary}>Continue Writing</button>
                           <button type="button" onClick={() => discardDraft(draft)} className={plannerSecondary}>Discard Draft</button>
-                        </div>
+                        </div>}
                       </li>
                     ))}
                   </ul>
@@ -247,13 +274,13 @@ export default function MyJournal({ today }) {
                         >
                           {entryLabel(entry)}
                         </button>
-                        <FavouriteButton entry={entry} onToggle={toggleFavourite} />
+                        <FavouriteButton entry={entry} onToggle={readOnly ? undefined : toggleFavourite} />
                       </div>
                       <EntryMetadata entry={entry} showType={searchAll} />
-                      <div className="mt-3 flex flex-wrap gap-2">
+                      {!readOnly && <div className="mt-3 flex flex-wrap gap-2">
                         <button type="button" onClick={() => openWriter(entry)} aria-label={`Edit entry: ${entryLabel(entry)}`} className={plannerSecondary}>Edit</button>
                         <button type="button" onClick={() => confirmDeletion(entry)} aria-label={`Delete entry: ${entryLabel(entry)}`} className={plannerSecondary}>Delete</button>
-                      </div>
+                      </div>}
                     </li>
                   ))}
                 </ul>
@@ -339,6 +366,7 @@ function JournalFilters({ filters, type, options, onChange, dates, today }) {
 }
 
 function FavouriteButton({ entry, onToggle }) {
+  if (!onToggle) return entry.favourite ? <Star role="img" aria-label="Favourite" size={18} className="shrink-0 fill-current text-teal-300" /> : null;
   return (
     <button
       type="button"
@@ -368,7 +396,7 @@ function JournalReader({ entry, onBack, onFavourite, onEdit }) {
     <article className="dashboard-inset mx-auto max-w-3xl min-w-0 rounded-2xl px-4 py-5 sm:px-8">
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <button type="button" onClick={onBack} className={plannerSecondary}>Back to Entries</button>
-        <button type="button" onClick={() => onEdit(entry)} className={plannerSecondary}>Edit Entry</button>
+        {onEdit && <button type="button" onClick={() => onEdit(entry)} className={plannerSecondary}>Edit Entry</button>}
         <FavouriteButton entry={entry} onToggle={onFavourite} />
       </div>
       <h3 className="text-2xl font-semibold wrap-anywhere"><time dateTime={entry.date}>{displayPlannerDate(entry.date)}</time></h3>

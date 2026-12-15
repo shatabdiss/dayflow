@@ -18,12 +18,16 @@ function dayLabel(date) {
 
 export default function ActivityHistory({
   records, totalCount, today, ready, range, invalidRange, exportError,
-  onRangeChange, onClearFilter, onExport, ...sessionActions
+  onRangeChange, onClearFilter, onExport, readOnly = false, cloudHistory = readOnly, initialDate = "", savedDates = [], ...sessionActions
 }) {
-  const [selectedDate, setSelectedDate] = useState("");
+  const [selectedDate, setSelectedDate] = useState(initialDate);
   const { startDate, endDate } = range;
   const filtering = Boolean(startDate || endDate);
-  const navigation = invalidRange ? null : activityHistoryNavigation(today, selectedDate, range);
+  const latestSaved = savedDates.at(-1);
+  const navigationLimits = cloudHistory ? {
+    earliest: "0000-01-01", latest: latestSaved > today ? latestSaved : today,
+  } : undefined;
+  const navigation = invalidRange ? null : activityHistoryNavigation(today, selectedDate, range, navigationLimits);
   const day = navigation?.day;
   const summary = useMemo(() => day ? summarizeActivityDay(records, day) : null, [records, day]);
   const isToday = day === today;
@@ -36,7 +40,7 @@ export default function ActivityHistory({
   function changeRange(name, value) {
     onRangeChange(name, value);
     const updatedRange = { ...range, [name]: value };
-    const next = activityHistoryNavigation(today, day ?? selectedDate, updatedRange);
+    const next = activityHistoryNavigation(today, day ?? selectedDate, updatedRange, navigationLimits);
     if (next) selectDay(next.day);
   }
 
@@ -82,6 +86,19 @@ export default function ActivityHistory({
       {!invalidRange && today && !navigation && (
         <p role="status" className="text-sm text-slate-400">The selected range has no dates on or before today.</p>
       )}
+      {cloudHistory && navigation && savedDates.some((date) =>
+        (!startDate || date >= startDate) && (!endDate || date <= endDate)
+      ) && (
+        <label className="mb-3 flex max-w-xs flex-col gap-2 text-sm text-slate-300">
+          Jump to a recorded day
+          <select value={savedDates.includes(day) ? day : ""} onChange={(event) => event.target.value && selectDay(event.target.value)} className="dashboard-field px-3 py-2">
+            <option value="" disabled>Choose a recorded day</option>
+            {savedDates.filter((date) => (!startDate || date >= startDate) && (!endDate || date <= endDate)).toReversed().map((date) => (
+              <option key={date} value={date}>{date}</option>
+            ))}
+          </select>
+        </label>
+      )}
       {summary && (
         <section aria-labelledby="selected-history-title" className="space-y-3 border-t border-slate-800 pt-3">
           <div aria-live="polite" aria-atomic="true">
@@ -108,25 +125,25 @@ export default function ActivityHistory({
           </nav>
 
           {summary.sessions.length
-            ? <SessionList sessions={summary.sessions} {...sessionActions} />
-            : <p className="text-sm text-slate-400">{isToday ? emptyToday : "No activities recorded on this day."}</p>}
+            ? <SessionList readOnly={readOnly} sessions={summary.sessions} {...sessionActions} />
+            : <p className="text-sm text-slate-400">{isToday && !readOnly ? emptyToday : "No activities recorded on this day."}</p>}
         </section>
       )}
     </section>
   );
 }
 
-function SessionList({ sessions, editingSession, onEditingChange, onSaveSession, onDeleteSession }) {
+function SessionList({ sessions, readOnly, editingSession, onEditingChange, onSaveSession, onDeleteSession }) {
   return (
     <ul className="mt-2 space-y-2">
       {sessions.map((item) => {
         const name = sessionName(item);
         const category = sessionCategory(item);
         const details = [name !== category ? name : "", item.description !== name ? item.description : ""].filter(Boolean).join(" · ");
-        const isEditing = editingSession?.id === item.id;
+        const isEditing = (editingSession?.sessionKey ?? editingSession?.id) === (item.sessionKey ?? item.id);
 
         return (
-          <li key={item.id} className="dashboard-inset rounded-xl px-3 py-2.5">
+          <li key={item.sessionKey ?? item.id} className="dashboard-inset rounded-xl px-3 py-2.5">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <div className="min-w-0 flex-1 basis-44">
                 <h4 className="font-medium wrap-anywhere">{category}</h4>
@@ -135,15 +152,15 @@ function SessionList({ sessions, editingSession, onEditingChange, onSaveSession,
               </div>
               <div className="flex shrink-0 items-center gap-2 sm:gap-3">
                 <span className="text-sm font-semibold tabular-nums text-teal-400">{formatTime(item.duration)}</span>
-                <button type="button" onClick={() => onEditingChange(isEditing ? null : item)} aria-label={`Edit ${name} session`} aria-expanded={isEditing} className="rounded-lg px-2 py-2 text-sm text-teal-400 hover:bg-teal-400/10">Edit</button>
-                {categoryFor(item.activity) === "Other" && (
+                {!readOnly && <button type="button" onClick={() => onEditingChange(isEditing ? null : item)} aria-label={`Edit ${name} session`} aria-expanded={isEditing} className="rounded-lg px-2 py-2 text-sm text-teal-400 hover:bg-teal-400/10">Edit</button>}
+                {!readOnly && categoryFor(item.activity) === "Other" && (
                   <button type="button" onClick={() => onDeleteSession(item)} aria-label={`Delete ${name} session`} title="Delete session" className="rounded-lg p-2 text-slate-400 hover:bg-rose-400/10 hover:text-rose-400">
                     <Trash2 size={17} aria-hidden="true" />
                   </button>
                 )}
               </div>
             </div>
-            {isEditing && <SessionEditor record={editingSession} onSave={onSaveSession} onCancel={() => onEditingChange(null)} />}
+            {!readOnly && isEditing && <SessionEditor record={editingSession} onSave={onSaveSession} onCancel={() => onEditingChange(null)} />}
           </li>
         );
       })}

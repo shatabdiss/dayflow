@@ -14,7 +14,7 @@ function authErrorMessage(error, action) {
   return "Couldn’t sign out. Try again.";
 }
 
-export default function Account() {
+export default function Account({ stagingCloud = false }) {
   const dialog = useRef(null);
   const [signedInEmail, setSignedInEmail] = useState(null);
   const [checking, setChecking] = useState(accountConfigured);
@@ -99,7 +99,7 @@ export default function Account() {
           <h2 id="account-title" className="text-lg font-semibold">DayFlow account</h2>
           <button type="button" className={plannerSecondary} onClick={() => dialog.current.close()}>Close</button>
         </div>
-        <p className="mt-2 text-sm text-slate-300">Signing in is optional. Your DayFlow records stay in this browser.</p>
+        <p className="mt-2 text-sm text-slate-300">{stagingCloud ? "Signing in is optional. Records saved in your account sync across devices." : "Signing in is optional. Your DayFlow records stay in this browser."}</p>
         {!accountConfigured ? (
           <p role="status" className="mt-4 text-sm text-slate-300">Sign-in is unavailable. You can keep using DayFlow on this device.</p>
         ) : checking ? (

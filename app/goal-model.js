@@ -149,6 +149,10 @@ export function createGoal(id, fields) {
   return { ...fields, version: 2, id, state: "active", entries: [], history: [], pauses: [] };
 }
 
+export function removeGoal(goals, id) {
+  return goals.filter((goal) => goal.id !== id);
+}
+
 function upgradeGoal(goal, today) {
   if (goal.version === 2) return goal;
   const target = goal.target;

@@ -6,7 +6,7 @@ import {
 } from "./planner-model";
 import { plannerField, plannerId, plannerLabel, plannerPrimary, plannerSecondary } from "./planner-ui";
 
-export default function PlannerTasks({ plan, today, onChange, onDraftChange }) {
+export default function PlannerTasks({ plan, today, onChange, onDraftChange, readOnly = false }) {
   const [editor, setEditor] = useState(null);
   const [carry, setCarry] = useState(null);
   const [error, setError] = useState("");
@@ -65,13 +65,13 @@ export default function PlannerTasks({ plan, today, onChange, onDraftChange }) {
               </li>
             ))}
           </ol>
-        ) : <p className="mt-1 text-sm text-slate-400">Open Task actions to pin up to three tasks.</p>}
+        ) : <p className="mt-1 text-sm text-slate-400">{readOnly ? "No top priorities saved." : "Open Task actions to pin up to three tasks."}</p>}
       </section>
 
       <section aria-labelledby="planner-tasks-heading">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h4 id="planner-tasks-heading" className="font-semibold">Tasks</h4>
-          <button type="button" onClick={() => showTaskForm({})} className={plannerSecondary}>Add Task</button>
+          {!readOnly && <button type="button" onClick={() => showTaskForm({})} className={plannerSecondary}>Add Task</button>}
         </div>
         {error && <p role="alert" className="mb-2 text-sm text-rose-300">{error}</p>}
         {editor && (
@@ -98,14 +98,19 @@ export default function PlannerTasks({ plan, today, onChange, onDraftChange }) {
                   <input
                     type="checkbox"
                     checked={done}
-                    disabled={deferred}
+                    disabled={readOnly || deferred}
                     onChange={(event) => changeStatus(task, event.target.checked ? "completed" : "pending")}
                     className="size-4 shrink-0 accent-teal-300"
                   />
                   <span className={done ? "min-w-0 text-slate-400 line-through wrap-anywhere" : "min-w-0 wrap-anywhere"}>{task.title}</span>
                   {deferred && <span className="shrink-0 text-xs text-slate-400">{task.status === "postponed" ? "Postponed" : "Cancelled"}</span>}
                 </label>
-                <details className="ml-auto open:w-full">
+                {readOnly && (task.description || task.startTime || task.endTime || task.priority) && (
+                  <p className="basis-full pl-6 text-sm text-slate-400 wrap-anywhere">
+                    {[task.description, [task.startTime, task.endTime].filter(Boolean).join(" – "), task.priority].filter(Boolean).join(" · ")}
+                  </p>
+                )}
+                {!readOnly && <details className="ml-auto open:w-full">
                   <summary className="w-fit cursor-pointer rounded-md py-1.5 text-sm font-medium text-teal-300 hover:text-teal-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-300">
                     Task actions
                   </summary>
@@ -117,7 +122,7 @@ export default function PlannerTasks({ plan, today, onChange, onDraftChange }) {
                     <button type="button" disabled={index === plan.tasks.length - 1} onClick={() => update((planner) => reorderPlannerTask(planner, plan.date, task.id, 1))} aria-label={`Move task down: ${task.title}`} className={plannerSecondary}><ArrowDown size={16} aria-hidden="true" /></button>
                     {deferred && <button type="button" onClick={() => changeStatus(task, "pending")} className={plannerSecondary}>Return to plan</button>}
                   </div>
-                </details>
+                </details>}
               </li>
             );
           })}
@@ -131,11 +136,11 @@ export default function PlannerTasks({ plan, today, onChange, onDraftChange }) {
             {unfinished.map((task) => (
               <li key={task.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <span className="min-w-0 text-sm text-slate-200 wrap-anywhere">{task.title}</span>
-                <div className="flex flex-wrap gap-2">
+                {!readOnly && <div className="flex flex-wrap gap-2">
                   {task.status === "pending" && <button type="button" onClick={() => changeStatus(task, "postponed")} className={plannerSecondary}>Postpone</button>}
                   <button type="button" onClick={() => changeStatus(task, "cancelled")} className={plannerSecondary}>Cancel task</button>
                   <button type="button" onClick={() => startCarry(task)} className={plannerSecondary}>Carry forward</button>
-                </div>
+                </div>}
               </li>
             ))}
           </ul>
